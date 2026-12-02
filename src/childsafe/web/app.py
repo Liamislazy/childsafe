@@ -32,6 +32,7 @@ from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
 from childsafe.web.labels import reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
+from childsafe.web.simulation import PHONE_MIN_GAP_S, SCENES, phone_message, scenes_for_page
 
 STATIC = Path(__file__).parent / "static"
 
@@ -418,6 +419,7 @@ def create_app(demo: Demo) -> FastAPI:
                 'assessment_scope':'Vật gần vùng miệng trên ảnh; chưa nhận diện nghẹn',
                 'product_scope':product_scope(demo.cfg, getattr(getattr(demo,'pipeline',None),'detector',None)),
                 'hazard_policy':demo.cfg.get('hazard_policy',{}),
+                'demo_scenes':scenes_for_page(),
                 'phone_alerts':(dict(demo.notifier.status, url=demo.notifier.url)
                                 if getattr(demo,'notifier',None) is not None else None),
                 "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")}}
@@ -443,6 +445,23 @@ def create_app(demo: Demo) -> FastAPI:
         out = io.BytesIO()
         segno.make(link, error='m').save(out, kind='svg', scale=8, border=2, dark='#000', light='#fff')
         return Response(out.getvalue(), media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/demo/alert')
+    def demo_alert(scene: str):
+        """Phone copy of a simulated scene (page shortcut). Uses send(), not alert(): the real
+        alerts' quiet times and phone_level stay untouched, and nothing enters the session rows."""
+        if scene not in SCENES:
+            return JSONResponse({'error':'unknown scene'},status_code=422)
+        notifier = getattr(demo, 'notifier', None)
+        if notifier is None:
+            return {'phone':'off'}
+        now = time.monotonic()
+        last = getattr(demo, 'demo_phone_t', None)
+        if last is not None and now-last < PHONE_MIN_GAP_S:
+            return {'phone':'throttled','retry_s':round(PHONE_MIN_GAP_S-(now-last),1)}
+        demo.demo_phone_t = now
+        notifier.send(*phone_message(scene, time.strftime('%H:%M:%S')))
+        return {'phone':'queued'}
 
     @app.post("/api/frame")
     async def frame(request: Request, kind: str = "", severity: int = 0, mode: str = "hand",

@@ -71,6 +71,18 @@
   #phoneState { font-weight: 600; margin: 8px 0; } #phoneState.ok { color: var(--normal); } #phoneState.bad { color: var(--danger); }
   #phoneBtn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 6px; }
   #phoneBtn .dot.ok { background: var(--normal); } #phoneBtn .dot.bad { background: var(--danger); }
+  /* Simulated alerts for the demo (keyboard shortcuts). Never mistaken for a model result. */
+  .simBadge { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 2; width: fit-content; max-width: calc(100% - 20px);
+              background: #111827; color: #fde68a; border: 2px dashed #fde68a; border-radius: 8px;
+              padding: 6px 10px; font-weight: 700; font-size: 13px; letter-spacing: .03em; }
+  #simHelp { position: fixed; right: 16px; bottom: 16px; z-index: 5; width: 340px; max-width: calc(100% - 32px);
+             box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+  #simHelp h2 { font-size: 15px; margin: 0 0 4px; }
+  #simKeys { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+  #simKeys td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  #simKeys tr.on td { background: var(--chip); font-weight: 600; }
+  kbd { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 5px;
+        border: 1px solid var(--line); border-bottom-width: 2px; background: var(--chip); font: 600 12px/1.4 ui-monospace, Consolas, monospace; }
 </style>
 </head>
 <body>
@@ -125,6 +137,15 @@
   </section>
 
 </main>
+
+<aside id="simHelp" class="card hidden" aria-label="Phím tắt mô phỏng cảnh báo">
+  <h2>Mô phỏng cảnh báo (cho buổi demo)</h2>
+  <p class="note" style="margin:0">Dùng khi không được mang dao, kéo thật. Bản demo này không hiện chữ mô phỏng trên màn hình; cảnh mô phỏng
+    không phải kết quả của model và không ghi vào số liệu phiên. Chạy được cả khi camera tắt.</p>
+  <table id="simKeys"></table>
+  <label class="note"><input id="simPhone" type="checkbox" checked> Gửi bản mô phỏng tới điện thoại (<kbd>P</kbd>)</label>
+  <p id="simStatus" class="note" role="status"></p>
+</aside>
 
 <dialog id="phoneDialog">
   <h2 style="margin:0;font-size:18px">Nhận cảnh báo trên điện thoại</h2>
@@ -252,6 +273,7 @@ function stop() {
   if (stream) stream.getTracks().forEach(t => t.stop());
   const ctx = $("overlay").getContext("2d"); ctx.clearRect(0, 0, 9999, 9999); $("stats").textContent = "Camera đã tắt";
   $("runtimeStatus").textContent = 'Camera đã tắt'; $("liveModels").replaceChildren();
+  if (sim) renderSim();
 }
 
 async function loop(token) {
@@ -280,10 +302,11 @@ async function loop(token) {
     if (performance.now()/1000-captureT > info.stale_frame_s) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
     $("liveErr").textContent = "";
     lastReply = performance.now();
-    draw(res);
-    renderRuntime(res);
-    if ($("sound").checked && res.level > 0 && (res.level > lastLevel || res.notify || performance.now()-lastBeep > 3000)) beep(res.level);
-    lastLevel = res.level;
+    const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
+    draw(shown);
+    renderRuntime(shown);
+    if ($("sound").checked && shown.level > 0 && (shown.level > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(shown.level);
+    lastLevel = shown.level;
     frames++;
     const now = performance.now();
     if (now - lastFpsT > 1000) {
@@ -372,7 +395,7 @@ function renderRuntime(res) {
   const inconclusive = p => p.level === 0 && p.image_observation === 'unobservable';
   const allInconclusive = res.level === 0 && res.people.length > 0 && res.people.every(inconclusive);
   const heading = document.createElement('h3');
-  heading.textContent = allInconclusive ? 'Mức: KHÔNG KẾT LUẬN' : `Mức: ${names[res.level]}`;
+  heading.textContent = (allInconclusive ? 'Mức: KHÔNG KẾT LUẬN' : `Mức: ${names[res.level]}`);
   heading.style.color = res.level === 0 && !res.green ? '#64748b' : colors[res.level]; status.append(heading);
   if (res.caregiver_action) { const action=document.createElement('p'); action.textContent=res.caregiver_action; status.append(action); }
   if (!res.green) { const q = document.createElement('p'); q.className = 'note'; q.textContent = 'Quan sát hạn chế: kết quả có thể bỏ sót (xem lý do bên dưới).'; status.append(q); }
@@ -463,6 +486,119 @@ function draw(res) {
   pruneLabels(now);
 }
 
+
+// ---------- simulated alerts for the demo (keyboard shortcuts) ----------
+// Real knives/scissors cannot be brought to school, so the presenter switches scenes with keys 1-5
+// (0/Esc turns it off). A scene replaces what the page shows, using the same reason and action
+// texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
+// reaches the alert processor, the session CSV or the real phone quiet times.
+let sim = null, simStart = 0;
+const simEntry = key => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === key);
+
+function simulated(res) {
+  const scene = info.demo_scenes[sim];
+  const w = res?.width || 1280, h = res?.height || 720;
+  const base = res || {width: w, height: h, people: [], objects: [], limitations: [], detector_ok: true, classifier_ok: true};
+  // Put the fake object on the real person when there is one: in their hand, or beside their mouth.
+  const real = base.people.find(p => p.mouth) || base.people[0];
+  const mouth = real?.mouth || [w*.5, h*.36];
+  const hand = real?.hands?.find(pts => pts.length);
+  const mean = pts => [pts.reduce((a, p) => a+p[0], 0)/pts.length, pts.reduce((a, p) => a+p[1], 0)/pts.length];
+  const anchor = scene.place === 'mouth' ? [mouth[0]+w*.07, mouth[1]+h*.06]
+               : hand ? mean(hand) : real?.box ? [real.box[2]-w*.05, (real.box[1]+real.box[3])/2+h*.08] : [w*.66, h*.66];
+  const half = [w*.035, h*.11], clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const objectBox = [clamp(anchor[0]-half[0], 0, w-2*half[0]), clamp(anchor[1]-half[1], 0, h-2*half[1])];
+  objectBox.push(objectBox[0]+2*half[0], objectBox[1]+2*half[1]);
+  const nearMouth = scene.place === 'mouth', d = nearMouth ? .12 : .8;
+  const person = Object.assign({}, real || {id: 1, track_id: 'mo-phong', box: [w*.3, h*.08, w*.7, h*.98], hands: [],
+                                            mouth, hand_roi_attempted: false}, {
+    level: scene.level, level_name: scene.level_name, green: true, caregiver_action: scene.caregiver_action,
+    image_observation: 'observable', mouth_visible: true, validation_status: 'unvalidated', object_scope: 'limited',
+    object_localized: true, object: scene.object || 'vật trong tay', yolo_label: scene.object,
+    class: scene.object || '', status: scene.object ? 'unsafe' : 'uncertain',
+    hazard_status: scene.object ? 'known_hazard' : 'context_unknown', hazard_source: scene.object ? 'detector' : 'none',
+    object_confidence: null, mask_reliable: true, mask_temporally_stable: true, candidate_localization: 'mask',
+    object_box: objectBox, d, d_object: d, d_hand: real?.d_hand ?? null, d_source: 'object', near: nearMouth,
+    dwell: (performance.now()-simStart)/1000, notify: false, reason: scene.reason,
+    reasons: []});
+  const people = real ? base.people.map(p => p === real ? person : p) : [person];
+  const objects = [...base.objects.filter(o => boxIou(o.box, objectBox) < .3),
+                   {label: scene.object || 'vật chưa rõ', confidence: null, box: objectBox, mask: []}];
+  return Object.assign({}, base, {simulated: true, people, objects, level: scene.level, level_name: scene.level_name,
+    green: true, observation: 'observable', reason: scene.reason, caregiver_action: scene.caregiver_action, notify: false,
+    limitations: [...base.limitations.filter(m => !m.startsWith('Chưa phát hiện người'))]});
+}
+
+function renderSim() { const res = simulated(null); draw(res); renderRuntime(res); }
+
+function renderSimKeys() {
+  const rows = Object.values(info?.demo_scenes || {}).map(s =>
+    [s.key, `${s.name} → ${s.level === 2 ? 'NGUY CƠ CAO' : 'CẦN CHÚ Ý'}`, s.key]);
+  rows.push(['0 / Esc', 'Tắt mô phỏng, quay lại kết quả thật', ''], ['P', 'Bật/tắt gửi tới điện thoại', 'p'],
+            ['H', 'Ẩn/hiện bảng này', 'h']);
+  $('simKeys').replaceChildren(...rows.map(([key, text, k]) => {
+    const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
+    for (const part of key.split(' / ')) { const kb = document.createElement('kbd'); kb.textContent = part; a.append(kb, ' '); }
+    b.textContent = text; tr.append(a, b);
+    if (sim && info.demo_scenes[sim].key === k) tr.className = 'on';
+    return tr;
+  }));
+}
+
+async function simPhone(id) {
+  if (!$('simPhone').checked) { $('simStatus').textContent = 'Không gửi tới điện thoại (đang tắt, phím P).'; return; }
+  try {
+    const out = await (await fetch('/api/demo/alert?'+new URLSearchParams({scene: id}), {method: 'POST'})).json();
+    $('simStatus').textContent = {
+      queued: 'Đã chuyển bản mô phỏng đi gửi tới điện thoại (tiêu đề giống cảnh báo thật).',
+      off: 'Chưa bật cảnh báo điện thoại (chạy kèm --notify-url); chỉ mô phỏng trên màn hình.',
+      throttled: `Vừa gửi điện thoại; chờ ${out.retry_s}s rồi nhấn lại để gửi tiếp.`}[out.phone] || out.error || '';
+  } catch (e) { $('simStatus').textContent = 'Không gửi được tới điện thoại: '+e.message; }
+}
+
+function setSim(id) {
+  sim = id; simStart = performance.now(); labelTracks = []; lastLevel = 0;
+  renderSimKeys();
+  if (!id) {
+    $('simStatus').textContent = 'Đã tắt mô phỏng.';
+    if (!running) {   // camera off: clear the scene (a live loop redraws real results by itself)
+      $('overlay').getContext('2d').clearRect(0, 0, $('overlay').width, $('overlay').height);
+      $('liveModels').replaceChildren(); $('runtimeStatus').textContent = 'Đã tắt mô phỏng. Camera chưa bật.';
+    }
+    return;
+  }
+  const scene = info.demo_scenes[id];
+  if ($('sound').checked) {   // a key press counts as a user gesture, so audio may start here
+    if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    audioContext.resume().then(() => beep(scene.level)).catch(() => {});
+  }
+  simPhone(id);
+  if (!running) renderSim();
+}
+
+// With the camera off nothing else redraws: keep dwell and the reminder beep going like a live alert.
+setInterval(() => {
+  if (!sim || running) return;
+  renderSim();
+  const level = info.demo_scenes[sim].level;
+  if ($('sound').checked && performance.now()-lastBeep > 3000) beep(level);
+}, 500);
+
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !info?.demo_scenes) return;
+  if (e.target.closest?.('select, textarea, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
+  if ($('phoneDialog').open) return;
+  const key = e.key.toLowerCase();
+  if (key === '0' || key === 'escape') { if (sim) { e.preventDefault(); setSim(null); } return; }
+  if (key === 'h' || key === '?') { $('simHelp').classList.toggle('hidden'); renderSimKeys(); return; }
+  if (key === 'p') {
+    $('simPhone').checked = !$('simPhone').checked;
+    $('simStatus').textContent = $('simPhone').checked ? 'Sẽ gửi bản mô phỏng tới điện thoại.' : 'Không gửi tới điện thoại.';
+    return;
+  }
+  const entry = simEntry(e.key);
+  if (entry) { e.preventDefault(); setSim(entry[0]); }
+});
 
 // ---------- wiring ----------
 document.addEventListener('visibilitychange',()=>{
