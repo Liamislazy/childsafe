@@ -9,7 +9,11 @@ features remain in memory until reset and can be downloaded explicitly.
 """
 import argparse
 import os
+import sys
 from pathlib import Path
+
+# The shared .venv has the main checkout installed; this copy must serve its own code.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 import uvicorn
 
