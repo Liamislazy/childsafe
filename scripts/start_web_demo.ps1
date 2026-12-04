@@ -1,4 +1,4 @@
-param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '')
+param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter)
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
@@ -14,6 +14,8 @@ if (Test-Path -LiteralPath $pidPath) {
 if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) { throw "Port $Port is already in use." }
 $env:YOLO_CONFIG_DIR = Join-Path $projectRoot 'Ultralytics'
 $demoArgs = @('-u','scripts/web_demo.py','--port',"$Port",'--cpu-threads',"$CpuThreads")
+if ($MaxPeople -gt 0) { $demoArgs += @('--max-people', "$MaxPeople") }
+if ($NoAgeFilter) { $demoArgs += '--no-age-filter' }
 if ($ObjectModel) {
     $objectPath = (Resolve-Path -LiteralPath $ObjectModel).Path
     $demoArgs += @('--object-model', ('"' + $objectPath + '"'))

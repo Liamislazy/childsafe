@@ -412,14 +412,19 @@ function renderRuntime(res) {
     const [className, classStatus] = stableLabel('class'+person.track_id,
       (person.class || 'chưa có')+'|'+person.status, now, used).split('|');
     const card=document.createElement('div'); card.className='card model';
-    const title=document.createElement('h3'); title.textContent=`Người #${person.id}`; card.append(title);
+    const title=document.createElement('h3'); title.textContent=`Người #${person.id} · ${person.age_name || 'chưa rõ tuổi'}`; card.append(title);
     const unseen = inconclusive(person);
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
     level.textContent=unseen ? 'KHÔNG KẾT LUẬN · camera không nhìn rõ'
                              : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
     if (person.level===0 && !person.green) { level.style.color='#cbd5e1'; level.style.background='#334155'; }
     card.append(level);
-    const messages = [person.caregiver_action, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
+    const ag = info?.age_group || {};
+    const ageLine = `Tuổi: ${person.age_name || 'chưa rõ tuổi'}${ag.enabled === false ? ' (bộ lọc người lớn đang tắt)' : person.ignored_adult ? ' · không phát cảnh báo' : ''}`
+      + ` · Mặt/thân: ${person.face_body_ratio == null ? 'khung này không đo được' : person.face_body_ratio.toFixed(3)}`
+      + ` · Trung vị ${person.face_body_median == null ? '—' : person.face_body_median.toFixed(3)} qua ${person.age_samples}/${ag.min_samples ?? 10} khung`
+      + ` (người lớn ≤ ${ag.adult_max_face_ratio ?? .10}, trẻ em ≥ ${ag.child_min_face_ratio ?? .13})`;
+    const messages = [person.caregiver_action, ageLine, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
       `Chất lượng ảnh: ${{observable:'đủ rõ theo ngưỡng hiện tại',degraded:'hạn chế',unobservable:'không quan sát được'}[person.image_observation] || 'chưa rõ'} · Hiệu chuẩn: ${person.validation_status === 'validated' ? 'đã khai báo' : 'chưa kiểm chứng'} · Phạm vi vật: ${person.object_scope === 'complete' ? 'theo cấu hình' : 'hạn chế'}`,
       `Vật định vị: ${objectName}${yoloGuess && yoloGuess !== objectName ? ` (YOLO đoán: ${yoloGuess})` : ''} · Mask: ${person.mask_reliable ? (person.mask_temporally_stable ? 'ổn định theo gate hiện tại' : 'đang chờ ổn định') : 'chưa đủ'}`,
       `Vị trí nghi ngờ lấy từ: ${{mask:'vùng mask',box:'hộp vật — chỉ cảnh giác'}[person.candidate_localization] || 'chưa đo được'}${person.hand_roi_attempted ? ' · Tìm tay vùng nhỏ: '+(person.hand_roi_error ? 'gặp lỗi' : person.hand_roi_found+' tay') : ''}`,
@@ -460,7 +465,7 @@ function draw(res) {
   ctx.fillStyle = "#4fd1ff";
   for (const hand of person.hands) for (const p of hand) { const [x, y] = P(p); ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); }
   if (person.mouth) { const [x, y] = P(person.mouth); ctx.fillStyle = "#ff4fd8"; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); }
-  if (person.box) { const [x,y]=P(person.box); ctx.fillStyle='#ffffff'; ctx.fillText('ID '+person.id,x,y+15); }
+  if (person.box) { const [x,y]=P(person.box); ctx.fillStyle='#ffffff'; ctx.fillText('ID '+person.id+' · '+(person.age_name || 'chưa rõ tuổi'),x,y+15); }
   }
   // The object held by a person is labelled with our classifier's name when YOLO sees a kind of
   // object the classifier knows (heldName), else with YOLO's label; other boxes keep YOLO's COCO

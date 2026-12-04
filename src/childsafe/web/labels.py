@@ -32,7 +32,11 @@ REASONS = {
     'knife or scissors held in hand':'Đang cầm dao hoặc kéo trên tay',
     'possible knife or scissors in hand':'Có thể đang cầm dao hoặc kéo',
     'fork held in hand':'Đang cầm nĩa trên tay',
+    'adult; alerts not raised':'Người lớn: không phát cảnh báo',
+    'only adults in view':'Chỉ thấy người lớn; chưa thấy trẻ để kết luận',
 }
+
+AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 
 
 def reason_vi(reason):

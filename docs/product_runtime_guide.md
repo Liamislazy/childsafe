@@ -49,6 +49,22 @@ quan sát được cũng được tính là đang cầm. Vì vậy dao trên bà
 không thấy tay, cũng có thể bị báo. Dao/kéo nằm ngoài khung người không kích hoạt quy tắc
 này. Ngưỡng chưa hiệu chỉnh.
 
+**Trẻ em hay người lớn** (`age_group`, `src/childsafe/vision/age_group.py`): mỗi người được
+đoán theo tỉ lệ bề rộng mặt / chiều cao khung người, chỉ tính khi người đứng thẳng và cả thân
+nằm trong ảnh. Người bị đoán là **người lớn** không phát cảnh báo; **trẻ em** và **chưa rõ tuổi**
+cảnh báo như cũ, nên mọi trường hợp nghi ngờ đều nghiêng về phía báo. Khi chỉ thấy người lớn,
+trạng thái chung là "chỉ thấy người lớn; chưa thấy trẻ để kết luận". Ngưỡng là giá trị khởi đầu
+chọn theo lập luận, chưa đo, chưa từng kiểm tra trên trẻ thật. Khi người lớn đóng vai trẻ (demo
+của nhóm, phiên thử người lớn) phải tắt bằng `--no-age-filter`; `profile_live_session.py` tự tắt.
+
+**Số người tối đa** (`runtime.max_people`, mặc định 6, `--max-people 1..10`): vượt số này thì mọi
+người đang theo dõi bị coi là không rõ danh tính và không ai đạt NGUY HIỂM. Mỗi người thêm một
+lượt tìm mốc mặt và tay mỗi khung, nên khung chậm hơn.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_web_demo.ps1 -NoAgeFilter -MaxPeople 6
+```
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/stop_web_demo.ps1
 ```

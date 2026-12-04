@@ -45,6 +45,10 @@ def main():
                     help="GPU: use the larger yolo11m-seg detector (best for far objects; ~130-180 ms per frame)")
     ap.add_argument("--single-person", action="store_true",
                     help="follow only the largest person (ignore photos/screens/small faces in view)")
+    ap.add_argument("--max-people", type=int,
+                    help="most people tracked at once (1-10; default from config: 6). More people cost more time per frame")
+    ap.add_argument("--no-age-filter", action="store_true",
+                    help="alert for everyone, adults included (demos and tests where an adult acts out a child)")
     ap.add_argument("--notify-url", default=os.environ.get("CHILDSAFE_NOTIFY_URL", ""),
                     help="phone-alert service URL (docs/phone_alerts.md); token from CHILDSAFE_NOTIFY_TOKEN")
     args = ap.parse_args()
@@ -64,6 +68,12 @@ def main():
     configure_runtime(cfg)
     if args.single_person:
         cfg['runtime']['primary_person_only'] = True
+    if args.no_age_filter:
+        cfg.setdefault('age_group', {})['enabled'] = False
+    if args.max_people is not None:
+        if not 1 <= args.max_people <= 10:
+            raise SystemExit('--max-people must be between 1 and 10')
+        cfg['runtime']['max_people'] = args.max_people
     if args.accurate:
         cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
     demo = RuntimeDemo(cfg, models)

@@ -29,7 +29,7 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import reason_vi
+from childsafe.web.labels import AGE_GROUPS, reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
 from childsafe.web.simulation import PHONE_MIN_GAP_S, SCENES, phone_message, scenes_for_page
@@ -262,6 +262,12 @@ class RuntimeDemo(Demo):
                 'caregiver_action':caregiver_action(person['level'], person['observation'], person['green']),
                 'level': person['level'], 'level_name': LEVEL_NAMES[person['level']],
                 'observation': person['observation'], 'green': person['green'],
+                'age_group': person.get('age_group', 'unknown'),
+                'age_name': AGE_GROUPS.get(person.get('age_group', 'unknown'), 'chưa rõ tuổi'),
+                'ignored_adult': bool(person.get('ignored_adult')),
+                'face_body_ratio': _nan_to_none(features.get('face_body_ratio', math.nan)),
+                'face_body_median': _nan_to_none(features.get('face_body_median', math.nan)),
+                'age_samples': int(features.get('age_samples', 0) or 0),
                 'image_observation':person['image_observation'],
                 'validation_status':person['validation_status'], 'object_scope':person['object_scope'],
                 'reason': reason_vi(person['reason']), 'reasons': [reason_vi(r) for r in person['observation_reasons']],
@@ -422,7 +428,9 @@ def create_app(demo: Demo) -> FastAPI:
                 'demo_scenes':scenes_for_page(),
                 'phone_alerts':(dict(demo.notifier.status, url=demo.notifier.url)
                                 if getattr(demo,'notifier',None) is not None else None),
-                "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")}}
+                "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")},
+                'age_group': demo.cfg.get('age_group', {}),
+                'max_people': demo.cfg.get('runtime', {}).get('max_people', 4)}
 
     @app.get("/api/phone")
     async def phone():

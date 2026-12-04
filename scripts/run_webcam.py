@@ -72,12 +72,21 @@ def main():
     ap.add_argument("--off", nargs="*", default=[], help="components to switch off (ablation)")
     ap.add_argument("--log-features", action="store_true")
     ap.add_argument("--condition", default="", help="label stored with feature logs (B1 sessions)")
+    ap.add_argument("--no-age-filter", action="store_true",
+                    help="alert for everyone, adults included (an adult acts out a child)")
+    ap.add_argument("--max-people", type=int, help="most people tracked at once (1-10; default from config: 6)")
     args = ap.parse_args()
 
     cfg = load_config(args.config)
     configure_runtime(cfg)
     if args.single_person:
         cfg['runtime']['primary_person_only'] = True
+    if args.no_age_filter:
+        cfg.setdefault('age_group', {})['enabled'] = False
+    if args.max_people is not None:
+        if not 1 <= args.max_people <= 10:
+            raise SystemExit('--max-people must be between 1 and 10')
+        cfg['runtime']['max_people'] = args.max_people
     if args.accurate:
         cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
     rc = cfg["runtime"]

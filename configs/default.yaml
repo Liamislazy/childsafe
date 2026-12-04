@@ -176,9 +176,28 @@ rules:                      # D3
   # decision 2026-11-08: forks are common at meals). Near the mouth the mouth rule can make it DANGER.
   held_caution_labels: [fork]
 
+# Child/adult guess from body proportions (src/childsafe/vision/age_group.py). A person judged an
+# adult raises no alerts; 'child' and 'unknown' alert as before, so every doubt warns. Ratio =
+# face width / person-box height, counted only for an upright person whose whole body is in view.
+# Thresholds are untuned starting values chosen by reasoning, not measured, and never checked on
+# real children: check them on adult/doll dev sessions. Adult test sessions and the authors' own
+# demo act out a child, so turn this off for them (web_demo.py --no-age-filter).
+age_group:
+  enabled: true
+  ignore_adults: true
+  adult_max_face_ratio: 0.10   # median ratio at or below -> adult
+  child_min_face_ratio: 0.13   # median ratio at or above -> child (between: unknown)
+  edge_margin_frac: 0.02       # box must clear the top and bottom of the image by this fraction
+  min_upright_aspect: 1.6      # box height / width: standing, not sitting or lying
+  min_samples: 10              # usable frames before any decision
+  window: 20                   # median over the last usable frames
+
 runtime:
   cpu_threads: 0            # measured here: forcing 2 was slower; CLI can override per machine
-  max_people: 4
+  # People tracked per frame (each needs its own face+hand landmark pass, so cost grows with it).
+  # Above this count every tracked person is marked ambiguous and nobody can reach DANGER, so a
+  # family scene with adults and children needs room for all of them. CLI: --max-people.
+  max_people: 6
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
   stale_frame_s: 0.25

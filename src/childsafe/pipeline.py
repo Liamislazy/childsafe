@@ -8,7 +8,8 @@ import time
 import cv2
 import numpy as np
 
-from childsafe.alerts.processor import AlertProcessor
+from childsafe.alerts.processor import NORMAL, AlertProcessor
+from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
 from childsafe.vision.elevated import ElevatedQuality, object_proximity
@@ -88,7 +89,20 @@ class FramePipeline:
         return dict(processor=AlertProcessor(self.cfg, self.components), geometry=GeometryExtractor(),
                     landmarks=None, landmark_failed=False, error='', classifier_error='', features={}, object_box=None,
                     quality=ElevatedQuality(self.cfg.get('quality', {})),
-                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s']))
+                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s']),
+                    age=AgeGroupEstimator(self.cfg.get('age_group', {})))
+
+    def _apply_age(self, out, state):
+        """Do not raise alerts for a person judged an adult (age_group.enabled and ignore_adults).
+        The processor keeps its history, so a later 'child' or 'unknown' reading alerts as before.
+        'unknown' and 'child' are never suppressed."""
+        ac = self.cfg.get('age_group', {})
+        group = state['age'].group
+        ignored = bool(ac.get('enabled', False) and ac.get('ignore_adults', True) and group == ADULT)
+        out.update(age_group=group, ignored_adult=ignored)
+        if ignored:
+            out.update(raw_level=out['level'], level=NORMAL, reason='adult; alerts not raised')
+        return out
 
     @staticmethod
     def _clear_classification(state):
@@ -307,6 +321,7 @@ class FramePipeline:
                 state['quality'] = ElevatedQuality(self.cfg.get('quality', {}))
                 state['mask_evidence'].reset()
                 state['object_box'] = None
+                state['age'].reset()
             if processing_deadline is None or time.perf_counter()<processing_deadline:
                 self._acquire_landmarks(state)
             box = tuple(int(v) for v in track.box)
@@ -368,6 +383,8 @@ class FramePipeline:
             f.update(hand_roi_attempted=bool(getattr(lm,'hand_roi_attempted',False)),
                      hand_roi_found=int(getattr(lm,'hand_roi_found',0)),
                      hand_roi_error=getattr(lm,'hand_roi_error',''))
+            f.update(state['age'].update(track.box, f.get('face_width', math.nan), h,
+                                         evidence_ok=pid not in ambiguous))
             obj_result = None
             # Landmarks are in original coordinates; quality crops must use that same image.
             f.update(self._timed('quality_s',state['quality'].measure,rgb,lm,f))
@@ -477,7 +494,8 @@ class FramePipeline:
                 obj_result = None
                 self._clear_classification(state)
                 state['mask_evidence'].reset()
-            out = state['processor'].step(f, obj_result)
+            out = self._apply_age(state['processor'].step(f, obj_result), state)
+            f['ignored_adult'] = out['ignored_adult']
             f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source')})
             out.update(person_id=pid, box=track.box, session_id=self.session_id, visible=True)
             state['box'] = track.box
@@ -503,7 +521,7 @@ class FramePipeline:
                      classifier_ok=self.classifier is not None and not state['classifier_error'])
             for column in OBJ_COLUMNS:
                 f[column] = '' if column == 'obj_class' else math.nan
-            out = state['processor'].step(f)
+            out = self._apply_age(state['processor'].step(f), state)
             # held ID: not detected in this frame (kept so a brief miss does not reset its history)
             out.update(person_id=pid, session_id=self.session_id, visible=False, box=state.get('box'))
             rows.append(f)
@@ -538,20 +556,25 @@ class FramePipeline:
                         state['processor'].reset()
                     self._clear_classification(state)
                     state['mask_evidence'].reset()
-                    result = state['processor'].step(f)
+                    result = self._apply_age(state['processor'].step(f), state)
                     result.update(person_id=f['person_id'],session_id=self.session_id,
                                   visible=False,box=state.get('box'))
                     outputs.append(result)
-        level = max((o['level'] for o in outputs), default=0)
-        quality = 'unobservable' if not outputs else (
-            'unobservable' if any(o['observation'] == 'unobservable' for o in outputs) else
-            'degraded' if any(o['observation'] == 'degraded' for o in outputs) else 'observable')
-        aggregate = dict(t=t, level=level, reason='; '.join(sorted({o['reason'] for o in outputs if o['reason']})),
-                         observation=quality, green=bool(outputs) and all(o['green'] for o in outputs),
+        # People judged adults are still drawn (persons) but do not count towards the frame's
+        # level or observation: with only adults in view nothing about a child can be concluded.
+        considered = [o for o in outputs if not o.get('ignored_adult')]
+        level = max((o['level'] for o in considered), default=0)
+        quality = 'unobservable' if not considered else (
+            'unobservable' if any(o['observation'] == 'unobservable' for o in considered) else
+            'degraded' if any(o['observation'] == 'degraded' for o in considered) else 'observable')
+        aggregate = dict(t=t, level=level, reason='; '.join(sorted({o['reason'] for o in considered if o['reason']})),
+                         observation=quality, green=bool(considered) and all(o['green'] for o in considered),
                          persons=outputs, feature_rows=rows, inference_s=inference_s,
                          calibrated=self.cfg.get('quality',{}).get('calibrated',False),
-                         observation_reasons=sorted({r for o in outputs for r in o['observation_reasons']}),
+                         observation_reasons=sorted({r for o in considered for r in o['observation_reasons']}),
                          d=math.nan, near=False, dwell=0., obj_status='none', obj_class='', p_unsafe=math.nan)
+        if outputs and not considered:
+            aggregate['reason'] = 'only adults in view'
         if not outputs:
             aggregate['reason'] = 'no observable person; detector limited' if not self.detector.ok else 'no observable person'
             # Preserve empty/failed source intervals in replay and coverage denominators.
