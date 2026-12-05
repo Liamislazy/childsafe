@@ -183,7 +183,8 @@ class AlertProcessor:
         d_raw = f.get(f"d_{self.norm}")
         if modern:
             d_raw = math.nan
-            if object_present and f.get('hand_ok',False) and f.get('detector_ok',False):
+            if (object_present and (f.get('hand_ok',False) or f.get('mouth_claimed',False))
+                    and f.get('detector_ok',False)):
                 d_raw = f.get('object_d_relative') if f.get('proximity_evidence',False) else candidate_d
         if not visible or (modern and f.get('association_ambiguous')):
             d_raw = math.nan
@@ -305,7 +306,7 @@ class AlertProcessor:
               and d < self.cfg["cascade"]["d_far"]):
             level, reason = CAUTION, "unsafe object approaching"
         candidate_active = (modern and valid and visible and not f.get('association_ambiguous',False)
-                and f.get('hand_ok',False) and f.get('detector_ok',False)
+                and (f.get('hand_ok',False) or f.get('mouth_claimed',False)) and f.get('detector_ok',False)
                 and object_present and not _isnan(candidate_d) and candidate_d <= tc['d_enter'])
         candidate_ready = self.candidate_vote(t,candidate_active)
         renew_existing = bool(modern and self.event_active and self.last_alert_t is not None and candidate_active)

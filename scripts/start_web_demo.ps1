@@ -1,9 +1,11 @@
 # -Demo: presentation mode. Adults act out the child (age filter off) and the page opens in the
 # default browser once the server answers. Phone alerts come from the settings saved once with
 # web_demo.py --remember-phone (docs/phone_alerts.md); nothing to set per run.
+# -Accurate (on with -Demo): larger yolo11m-seg detector on a CUDA GPU (finds more small/far objects,
+# ~36 ms vs ~16 ms for yolo11s per detector call on an RTX 3050). No GPU: unchanged yolo11n.
 param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter,
-      [switch]$Demo)
-if ($Demo) { $NoAgeFilter = $true }
+      [switch]$Demo, [switch]$Accurate)
+if ($Demo) { $NoAgeFilter = $true; $Accurate = $true }
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
@@ -21,6 +23,7 @@ $env:YOLO_CONFIG_DIR = Join-Path $projectRoot 'Ultralytics'
 $demoArgs = @('-u','scripts/web_demo.py','--port',"$Port",'--cpu-threads',"$CpuThreads")
 if ($MaxPeople -gt 0) { $demoArgs += @('--max-people', "$MaxPeople") }
 if ($NoAgeFilter) { $demoArgs += '--no-age-filter' }
+if ($Accurate) { $demoArgs += '--accurate' }
 if ($ObjectModel) {
     $objectPath = (Resolve-Path -LiteralPath $ObjectModel).Path
     $demoArgs += @('--object-model', ('"' + $objectPath + '"'))

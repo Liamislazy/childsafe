@@ -13,7 +13,8 @@ from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
 from childsafe.vision.elevated import ElevatedQuality, object_proximity
-from childsafe.vision.objects import MaskEvidence, assign_objects, same_object as _same_object, sharp_without_hand
+from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
+                                     sharp_without_hand)
 from childsafe.vision.people import detect_person
 from childsafe.runtime.contracts import PersonState
 
@@ -149,7 +150,12 @@ class FramePipeline:
             if self.roi_passes>=budget or (deadline is not None and time.perf_counter()>=deadline):
                 break
             lm = scene.people.get(track.person_id)
-            if track.person_id in ambiguous or lm is None or not lm.hands:
+            if track.person_id in ambiguous or lm is None:
+                continue
+            # No hand found: a fist around an object at the mouth often hides the hand, which is
+            # exactly when the small object needs the zoomed pass. Crop around the mouth instead.
+            mouth_only = not lm.hands
+            if mouth_only and (lm.face is None or not dc.get('roi_mouth_without_hand', True)):
                 continue
             # A full-frame mask already resolves the held object: do not repeat
             # segmentation just to obtain a second view of the same visible pixels.
@@ -183,16 +189,21 @@ class FramePipeline:
                 cursor=cursors.get(track.person_id,0)
                 hands=[hands[order[cursor%len(order)]]]
                 cursors[track.person_id]=cursor+1; self._roi_hand_cursors=cursors
-            pts = [hd[:, :2] for hd in hands]
-            if lm.face is not None:
-                pts.append(lm.face[[13, 14, 78, 308], :2])
-            pts = np.concatenate(pts)
-            (x0, y0), (x1, y1) = pts.min(0), pts.max(0)
-            side = max(x1 - x0, y1 - y0) * dc.get('roi_scale', 1.8)
+            if mouth_only:
+                from childsafe.vision.geometry import face_measures
+                fm = face_measures(lm.face)
+                (cx, cy), side = fm['mouth'], fm['face_width'] * dc.get('roi_mouth_scale', 2.5)
+            else:
+                pts = [hd[:, :2] for hd in hands]
+                if lm.face is not None:
+                    pts.append(lm.face[[13, 14, 78, 308], :2])
+                pts = np.concatenate(pts)
+                (x0, y0), (x1, y1) = pts.min(0), pts.max(0)
+                side = max(x1 - x0, y1 - y0) * dc.get('roi_scale', 1.8)
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             side = min(max(side, dc.get('roi_min_px', 192)), min(h, w))
             if side * side > dc.get('roi_max_frame_frac', .5) * h * w:
                 continue   # crop would be most of the frame: nothing to gain
-            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             bx0 = int(min(max(cx - side / 2, 0), w - side)); by0 = int(min(max(cy - side / 2, 0), h - side))
             bx1, by1 = int(bx0 + side), int(by0 + side)
             full_cost=getattr(self,'timings',{}).get('detector_s',0.)
@@ -358,6 +369,18 @@ class FramePipeline:
                                             rules.get('held_sharp_min_conf', .6)).items():
             if pid not in ambiguous:
                 assigned[pid].extend(objs)
+        # Still unclaimed but touching one person's mouth (hand lost, or nothing in the hands):
+        # that person's object (quality.mouth_claim_*). Evidence gates still apply downstream.
+        qc = self.cfg.get('quality', {})
+        mouth_ids = set()
+        if qc.get('mouth_claim', True):
+            claimed = {id(d) for objs in assigned.values() for d in objs}
+            for pid, objs in object_at_mouth([d for d in scene.objects if id(d) not in claimed], active,
+                                             scene.people, qc.get('mouth_claim_face_widths', .35),
+                                             qc.get('mouth_claim_max_size_face_widths', 2.5)).items():
+                if pid not in ambiguous:
+                    assigned[pid].extend(objs)
+                    mouth_ids.update(id(d) for d in objs)
         outputs, rows = [], []
         active_ids = {p.person_id for p in active}
         for track in active:
@@ -391,6 +414,7 @@ class FramePipeline:
             if state['error']:
                 f['quality_reasons'].append('landmark model unavailable')
             objects = assigned[pid]
+            f['mouth_claimed'] = bool(not f.get('hand_ok') and any(id(d) in mouth_ids for d in objects))
             # Knife/scissors linked to this person's hand (rules.held_sharp_*): the processor raises
             # DANGER for a confident one wherever the hand is. Ambiguous ownership never counts.
             rules = self.cfg.get('rules', {})

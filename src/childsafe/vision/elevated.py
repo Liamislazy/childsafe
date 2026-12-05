@@ -179,10 +179,12 @@ def object_proximity(detection, lm, f, cfg):
         dominant=float(stats[1:,cv2.CC_STAT_AREA].max())/len(xs)
         geometry_ok=(inside>=cfg.get('min_mask_in_box',.8) and dominant>=cfg.get('min_mask_component_fraction',.8))
     mask_ok=mask_ok and geometry_ok
-    observable = (f.get('mouth_visible',False) and f.get('hand_ok',False) and
+    # mouth_claimed: no hand found, but the object was assigned because it touches this mouth.
+    holder = f.get('hand_ok',False) or f.get('mouth_claimed',False)
+    observable = (f.get('mouth_visible',False) and holder and
                   not f.get('association_ambiguous',False) and
                   'hand too small' not in f.get('quality_reasons',[]))
-    trusted = (mask_ok and f.get('mouth_visible',False) and f.get('hand_ok',False) and
+    trusted = (mask_ok and f.get('mouth_visible',False) and holder and
                not f.get('association_ambiguous',False) and 'hand too small' not in f.get('quality_reasons',[]))
     # Low-confidence localization can request attention, but never supplies
     # confirmed evidence or dwell toward a danger alert.

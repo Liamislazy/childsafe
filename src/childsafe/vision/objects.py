@@ -45,6 +45,30 @@ def sharp_without_hand(objects,people,landmarks,labels,min_conf,min_inside=.5):
     return out
 
 
+def object_at_mouth(objects,people,landmarks,max_face_widths=.35,max_size_face_widths=2.5,min_inside=.5):
+    """An object at the mouth that no hand claimed: a hand gripping it is often lost by the landmark
+    model, and a pacifier or toy can sit in the mouth with the hands elsewhere. It goes to the one
+    person whose mouth its box comes within max_face_widths of (face visible), when at least
+    min_inside of the box lies in that person's box and the object is not larger than
+    max_size_face_widths face widths (a shelf or screen behind the head is not a held object).
+    Two candidate people: nobody gets it. Proximity, mask stability and dwell are still checked later."""
+    from childsafe.vision.geometry import face_measures
+    out={}
+    for obj in objects:
+        x0,y0,x1,y1=obj.box; area=max((x1-x0)*(y1-y0),1e-9)
+        owners=[]
+        for p in people:
+            lm=landmarks.get(p.person_id)
+            if lm is None or lm.face is None or getattr(p,'ambiguous',False): continue
+            fm=face_measures(lm.face); mx,my=fm['mouth']; fw=max(fm['face_width'],1e-6)
+            gap=math.hypot(max(x0-mx,0.,mx-x1),max(y0-my,0.,my-y1))
+            inside=max(0,min(x1,p.box[2])-max(x0,p.box[0]))*max(0,min(y1,p.box[3])-max(y0,p.box[1]))/area
+            if gap<=max_face_widths*fw and max(x1-x0,y1-y0)<=max_size_face_widths*fw and inside>=min_inside:
+                owners.append(p.person_id)
+        if len(owners)==1: out.setdefault(owners[0],[]).append(obj)
+    return out
+
+
 class MaskEvidence:
     def __init__(self,cfg,max_gap_s=.25):
         self.cfg,self.max_gap_s=cfg,max_gap_s

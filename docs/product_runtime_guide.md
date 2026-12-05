@@ -238,3 +238,20 @@ Luồng crop theo người nằm trong `vision.people`; IMAGE mode của MediaPi
 giữ tracker nội bộ giữa các người khi tái sử dụng model. Bộ lọc thời gian của dự án
 vẫn riêng theo ID. Cần đo lại chi phí trên camera thật, đặc biệt bốn người. Quy trình
 checklist và ghép export nằm trong `targeted_camera_trials.md`.
+
+## Vật ở sát miệng khi không thấy tay (2026-12-06)
+
+Trước đây vật chỉ được gán cho người khi MediaPipe tìm thấy bàn tay ở gần. Khi
+nắm tay che mất tay, hoặc vật ngậm ở miệng mà tay để chỗ khác, vật bị bỏ qua. Nay:
+
+- `quality.mouth_claim`: một vật chưa có tay nhận, có hộp chạm tới miệng của đúng
+  một người (≤ `mouth_claim_face_widths` bề rộng mặt), nằm phần lớn trong hộp người
+  đó và không to quá `mouth_claim_max_size_face_widths` bề rộng mặt, được gán cho
+  người đó (`mouth_claimed` trong log). Khoảng cách vẫn đo từ mask đến miệng; các
+  cổng mask đáng tin, mask ổn định và dwell giữ nguyên. Hai người cùng gần thì không gán.
+- `detector.roi_mouth_without_hand`: người không thấy tay vẫn được quét phóng to
+  một ô vuông `roi_mouth_scale` bề rộng mặt quanh miệng.
+- `start_web_demo.ps1 -Demo` bật `-Accurate` (YOLO11m-seg khi có GPU CUDA).
+
+Các giá trị là điểm khởi đầu, CHƯA tinh chỉnh trên dev. Với `rules.any_object_danger`,
+gán thêm vật cũng có thể làm tăng báo động NGUY HIỂM nhầm; chưa đo số báo nhầm/giờ.

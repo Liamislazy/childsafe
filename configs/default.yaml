@@ -257,6 +257,10 @@ detector:
   roi_per_hand: true       # alternate hand+mouth crops; do not combine widely separated hands
   roi_min_px: 192
   roi_max_frame_frac: 0.5   # skip when the crop would cover most of the frame
+  # No hand found (a fist around the object often hides it): zoom on a square around the mouth,
+  # roi_mouth_scale face widths wide, so a small object at the mouth still gets the zoomed pass.
+  roi_mouth_without_hand: true
+  roi_mouth_scale: 2.5
   complete_object_coverage: false # COCO excludes coins/pens; never infer their location
   # Optional locally trained object-only model. Keep the person model above.
   # Never downloaded/selected automatically; no new learned class without weights.
@@ -266,6 +270,13 @@ detector:
 quality:
   calibrated: false
   max_hand_object_ratio: 1.5 # hand-to-object distance / hand extent; no fixed pixel radius
+  # An object no hand claimed but whose box comes within mouth_claim_face_widths of exactly one
+  # person's mouth (and lies mostly in that person's box) is that person's object: the hand was
+  # lost, or it sits in the mouth hands-free. Objects wider than mouth_claim_max_size_face_widths
+  # face widths are not claimed (a shelf or screen behind the head). Untuned starting values.
+  mouth_claim: true
+  mouth_claim_face_widths: 0.35
+  mouth_claim_max_size_face_widths: 2.5
   min_face_px: 40
   min_hand_px: 10
   min_mouth_px: 4
