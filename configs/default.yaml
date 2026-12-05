@@ -164,6 +164,15 @@ food:
   classifier_min_conf: 0.8
   notify_phone: false
 
+# Phone alerts. A CAUTION that lasts caution_escalate_s (gaps up to caution_escalate_gap_s do not
+# end it) is sent once more as an urgent DANGER-style alert (alerts/escalation.py); the level shown
+# and logged stays CAUTION. Meals (food at the mouth, a fork in the hand), a hand over the mouth and
+# a hand at the face without an object never escalate. 0 turns escalation off.
+# UNTUNED starting values (2026-12-05): choose on dev sessions, never on the test split.
+phone_alerts:
+  caution_escalate_s: 5.0
+  caution_escalate_gap_s: 1.0
+
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger
   dwell_danger_s: 0.5       # near for at least this long before danger

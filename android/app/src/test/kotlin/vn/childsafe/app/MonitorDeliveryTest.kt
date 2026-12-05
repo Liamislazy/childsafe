@@ -48,12 +48,32 @@ class MonitorDeliveryTest {
         start(response(message(0,"normal","status")),response(message(1,"danger","alert")))
         val alert=notification(cameraId.hashCode())
         assertNotNull(alert)
-        assertEquals("alerts",alert.channelId)
+        assertEquals("alert_danger",alert.channelId)
         assertTrue(alert.extras.getString(Notification.EXTRA_TITLE)!!.contains("Nguy cơ cao"))
-        val channel=manager().getNotificationChannel("alerts")
+        val channel=manager().getNotificationChannel("alert_danger")
         assertEquals(NotificationManager.IMPORTANCE_HIGH,channel.importance)
         assertNotNull(channel.sound)
         assertEquals(Risk.DANGER,view().risk)
+    }
+
+    @Test fun cautionPopsUpOnItsOwnSofterChannelAndUrgentCautionSoundsLikeDanger() {
+        start(response(message(0,"normal","status")),response(message(1,"caution","alert")))
+        val caution=notification(cameraId.hashCode())
+        assertEquals("alert_caution",caution.channelId)
+        assertTrue(caution.extras.getString(Notification.EXTRA_TITLE)!!.contains("Cần chú ý"))
+        val soft=manager().getNotificationChannel("alert_caution")
+        val loud=manager().getNotificationChannel("alert_danger")
+        assertEquals(NotificationManager.IMPORTANCE_HIGH,soft.importance)
+        assertNotNull(soft.sound)
+        assertNotEquals(loud.sound,soft.sound)
+        assertFalse(soft.vibrationPattern.contentEquals(loud.vibrationPattern))
+        assertNull(manager().getNotificationChannel("alerts"))   // old shared channel removed
+        controller?.destroy(); controller=null
+        start(response(message(2,"normal","status")),response(message(3,"caution","alert",urgent=true)))
+        val urgent=notification(cameraId.hashCode())
+        assertEquals("alert_danger",urgent.channelId)
+        assertTrue(urgent.extras.getString(Notification.EXTRA_TITLE)!!.contains("chú ý kéo dài"))
+        assertEquals(Risk.CAUTION,view().risk)
     }
 
     @Test fun snapshotOfAnOldDangerDoesNotReplayAnAlarm() {
@@ -122,8 +142,8 @@ class MonitorDeliveryTest {
         private const val cameraId="fixture-camera"
         private const val epoch="fixture-epoch"
         private const val serverNow=1_000_000L
-        private fun message(sequence: Long,risk: String,kind: String,expired: Boolean=false): JSONObject {
-            val data=JSONObject().put("event_id","event-$sequence").put("kind",kind).put("risk",risk)
+        private fun message(sequence: Long,risk: String,kind: String,expired: Boolean=false,urgent: Boolean=false): JSONObject {
+            val data=JSONObject().put("event_id","event-$sequence").put("kind",kind).put("risk",risk).put("urgent",urgent)
                 .put("observation","degraded").put("reason","Fixture; no real camera inference")
                 .put("captured_at_ms",SystemClock.elapsedRealtime()).put("people",JSONArray())
             val e=EventCipher.seal(key,data.toString().toByteArray(),"test-room",cameraId,epoch,sequence,

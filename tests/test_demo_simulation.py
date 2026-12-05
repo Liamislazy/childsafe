@@ -61,3 +61,20 @@ def test_without_phone_alerts_the_simulation_stays_on_screen():
         assert TestClient(create_app(demo)).post('/api/demo/alert', params={'scene': 'unknown_mouth'}).json() == {'phone': 'off'}
     finally:
         demo.close()
+
+
+def test_a_lasting_caution_scene_escalates_on_the_phone_without_waiting_for_the_throttle():
+    sent = []
+    demo = runtime('empty')
+    demo.notifier = SimpleNamespace(send=lambda *a: sent.append(a), status={'last_error': ''}, url='https://x', close=lambda: None)
+    try:
+        client = TestClient(create_app(demo))
+        info = client.get('/api/info').json()
+        assert info['caution_escalate_s'] == 5.
+        assert info['demo_scenes']['unknown_mouth']['escalates'] and not info['demo_scenes']['knife_hand']['escalates']
+        assert client.post('/api/demo/alert', params={'scene': 'unknown_mouth'}).json() == {'phone': 'queued'}
+        assert client.post('/api/demo/alert', params={'scene': 'unknown_mouth', 'escalated': True}).json() == {'phone': 'urgent'}
+        assert client.post('/api/demo/alert', params={'scene': 'knife_hand', 'escalated': True}).status_code == 422
+    finally:
+        demo.close()
+    assert [s[0] for s in sent] == [1, DANGER] and 'kéo dài 5 giây' in sent[1][2]

@@ -4,10 +4,12 @@ self.addEventListener('push', event => {
   const danger = (data.level || 0) >= 2;
   event.waitUntil(self.registration.showNotification(data.title || 'ChildSafe', {
     body: data.body || '',
-    tag: danger ? 'childsafe-danger' : 'childsafe',
+    tag: danger ? 'childsafe-danger' : 'childsafe-caution',
     renotify: true,
-    requireInteraction: danger,
-    vibrate: danger ? [400, 150, 400, 150, 800] : [200],
+    // Both stay until tapped: a caregiver who is away must still see a yellow alert later.
+    requireInteraction: true,
+    // Red: long pattern. Yellow: three short buzzes, clearly different. Browsers choose the sound.
+    vibrate: danger ? [400, 150, 400, 150, 800] : [200, 120, 200, 120, 200],
   }));
 });
 

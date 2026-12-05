@@ -78,4 +78,25 @@ class CameraRiskGateTest {
         for(t in 0L..2900L step 100) assertEquals(Risk.NORMAL,gate.update(safe,t).risk)
         assertEquals(Risk.CAUTION,gate.update(safe,3000).risk)
     }
+    @Test fun lastingCautionEscalatesOnceAndStaysCaution() {
+        val gate = CameraRiskGate()
+        val weak = strong.copy(nearReliableMask=false)   // caution only: never enough for danger
+        val urgent = (0L..9000L step 100).map { t -> t to gate.update(weak,t) }.filter { it.second.urgent }
+        assertEquals(1, urgent.size)
+        assertTrue(urgent[0].first in 5000L..5300L)
+        assertEquals(Risk.CAUTION, urgent[0].second.risk)
+        assertTrue(urgent[0].second.notify)
+        // Leaving the mouth ends the episode; a new lasting caution escalates again.
+        gate.update(weak.copy(objectLocalized=false),9100); gate.update(weak.copy(objectLocalized=false),10000)
+        assertEquals(1, (10100L..16000L step 100).count { gate.update(weak,it).urgent })
+    }
+    @Test fun dangerAndMealsDoNotEscalate() {
+        val gate = CameraRiskGate()
+        assertEquals(0, (0L..9000L step 100).count { gate.update(strong,it).urgent })
+        val meal = CameraRiskGate()
+        val spoon = strong.copy(knownHazard=false,knownBenignObject=true)
+        assertEquals(0, (0L..20000L step 100).count { meal.update(spoon,it).urgent })
+        val off = CameraRiskGate(escalateMs = 0)
+        assertEquals(0, (0L..9000L step 100).count { off.update(strong.copy(nearReliableMask=false),it).urgent })
+    }
 }

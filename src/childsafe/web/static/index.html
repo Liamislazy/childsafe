@@ -73,6 +73,7 @@
   .seen { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
   .seen img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); }
   .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #runtimeStatus .urgent { color: var(--danger); font-weight: 600; }
   #runtimeStatus h3 { margin: -14px -14px 10px; padding: 12px 14px; font: 700 22px/1.15 var(--sign);
                       letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--idle); }
   #runtimeStatus h3.normal { background: var(--normal); } #runtimeStatus h3.danger { background: var(--danger); }
@@ -353,8 +354,8 @@ async function loop(token) {
     const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
     draw(shown);
     renderRuntime(shown);
-    if ($("sound").checked && shown.level > 0 && (shown.level > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(shown.level);
-    lastLevel = shown.level;
+    if ($("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
+    lastLevel = tone(shown);
     frames++;
     const now = performance.now();
     if (now - lastFpsT > 1000) {
@@ -375,13 +376,20 @@ async function loop(token) {
   setTimeout(() => loop(token),0);
 }
 
+// Red: one high tone. Yellow: two short lower tones, a little louder than before, so it is heard
+// from another room but never mistaken for red. A lasting yellow (escalated) beeps like red.
 function beep(level) {
   if (!audioContext || audioContext.state !== 'running') return;
-  const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
-  oscillator.frequency.value = level === 2 ? 880 : 520;
-  gain.gain.value = .08; oscillator.connect(gain); gain.connect(audioContext.destination);
-  oscillator.start(); oscillator.stop(audioContext.currentTime+.18); lastBeep = performance.now();
+  const tones = level === 2 ? [[880, 0, .18]] : [[520, 0, .12], [520, .2, .12]];
+  for (const [frequency, start, length] of tones) {
+    const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
+    oscillator.frequency.value = frequency;
+    gain.gain.value = level === 2 ? .08 : .12; oscillator.connect(gain); gain.connect(audioContext.destination);
+    oscillator.start(audioContext.currentTime+start); oscillator.stop(audioContext.currentTime+start+length);
+  }
+  lastBeep = performance.now();
 }
+const tone = res => res.escalated && res.level === 1 ? 2 : res.level;
 async function downloadSnapshot() {
   const v=$('video'),generation=runToken;
   if (!running || !v.videoWidth || !v.videoHeight) return;
@@ -456,6 +464,9 @@ function renderRuntime(res) {
     : !res.people.some(p => !p.ignored_adult) ? 'Không thấy ai trong khung hình. Chỉnh camera để thấy bé.'
     : 'Kiểm tra trực tiếp khi cần; điều chỉnh góc nhìn hoặc ánh sáng nếu vùng miệng bị che hay quá nhỏ.';
   if (action) status.append(line(action));
+  if (res.escalated && res.level === 1)
+    status.append(line(`Dấu hiệu cần chú ý kéo dài quá ${res.escalate_after_s} giây: đã nâng thành báo khẩn`
+                       + (info.phone_alerts ? ' và gửi tới điện thoại.' : '.'), 'urgent'));
   if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
   const broken = [!res.detector_ok && 'bộ định vị lỗi', !res.classifier_ok && 'bộ phân loại lỗi'].filter(Boolean);
   status.append(line([`${res.people.length} người`, `${res.objects.length} vật`, ...broken].join(' · '), 'note'));
@@ -592,7 +603,7 @@ function draw(res) {
 // (Alt+Y or Esc turns it off). A scene replaces what the page shows, using the same reason and action
 // texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
 // reaches the alert processor, the session CSV or the real phone quiet times.
-let sim = null, simStart = 0;
+let sim = null, simStart = 0, simEscalated = false;
 const simEntry = letter => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === letter);
 
 function simulated(res) {
@@ -628,6 +639,7 @@ function simulated(res) {
     object_confidence: null, mask_reliable: true, mask_temporally_stable: true, candidate_localization: 'mask',
     object_box: objectBox, d, d_object: d, d_hand: real?.d_hand ?? null, d_source: 'object', near: nearMouth,
     dwell: (performance.now()-simStart)/1000, notify: false, reason: scene.reason,
+    escalated: simEscalated,
     reasons: []});
   const people = real ? base.people.map(p => p === real ? person : p) : [person];
   const objects = [...base.objects.filter(o => o !== nearest && boxIou(o.box, objectBox) < .3),
@@ -635,6 +647,7 @@ function simulated(res) {
   return Object.assign({}, base, {simulated: true, sim_label: scene.label, people, objects, level: scene.level,
     level_name: scene.level_name,
     green: true, observation: 'observable', reason: scene.reason, caregiver_action: scene.caregiver_action, notify: false,
+    escalated: simEscalated, escalate_after_s: info.caution_escalate_s,
     limitations: [...base.limitations.filter(m => !m.startsWith('Chưa phát hiện người'))]});
 }
 
@@ -654,20 +667,21 @@ function renderSimKeys() {
   }));
 }
 
-async function simPhone(id) {
+async function simPhone(id, escalated = false) {
   if (!$('simPhone').checked) { $('simStatus').textContent = 'Không gửi tới điện thoại (đang tắt, Alt+P).'; return; }
   try {
-    const out = await (await fetch('/api/demo/alert?'+new URLSearchParams({scene: id}), {method: 'POST'})).json();
+    const out = await (await fetch('/api/demo/alert?'+new URLSearchParams({scene: id, escalated}), {method: 'POST'})).json();
     $('simStatus').textContent = {
       queued: 'Đã chuyển bản mô phỏng đi gửi tới điện thoại (tiêu đề giống cảnh báo thật).',
       off: 'Chưa bật cảnh báo điện thoại (chạy kèm --notify-url); chỉ mô phỏng trên màn hình.',
       safe: 'Cảnh an toàn: không gửi tới điện thoại.',
+      urgent: 'Chú ý kéo dài: đã gửi báo khẩn tới điện thoại.',
       throttled: `Vừa gửi điện thoại; chờ ${out.retry_s}s rồi nhấn lại để gửi tiếp.`}[out.phone] || out.error || '';
   } catch (e) { $('simStatus').textContent = 'Không gửi được tới điện thoại: '+e.message; }
 }
 
 function setSim(id) {
-  sim = id; simStart = performance.now(); labelTracks = []; lastLevel = 0;
+  sim = id; simStart = performance.now(); simEscalated = false; labelTracks = []; lastLevel = 0;
   renderSimKeys();
   if (!id) {
     $('simStatus').textContent = 'Đã tắt mô phỏng.';
@@ -687,10 +701,19 @@ function setSim(id) {
 }
 
 // With the camera off nothing else redraws: keep dwell and the reminder beep going like a live alert.
+// A scene that escalates (like a real lasting CAUTION) does so after caution_escalate_s.
 setInterval(() => {
-  if (!sim || running) return;
+  if (!sim) return;
+  const scene = info.demo_scenes[sim];
+  if (scene.escalates && !simEscalated && info.caution_escalate_s > 0
+      && performance.now()-simStart >= info.caution_escalate_s*1000) {
+    simEscalated = true;
+    if ($('sound').checked) beep(2);
+    simPhone(sim, true);
+  }
+  if (running) return;
   renderSim();
-  const level = info.demo_scenes[sim].level;
+  const level = simEscalated ? 2 : scene.level;
   if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level);
 }, 500);
 

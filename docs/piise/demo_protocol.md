@@ -37,9 +37,15 @@ Nhấn `Alt+H` để xem bảng phím; chạy được cả khi camera tắt.
 | `Alt+Q` | Dao trên tay | NGUY CƠ CAO |
 | `Alt+W` | Kéo trên tay | NGUY CƠ CAO |
 | `Alt+R` | Đồ ăn gần miệng (không kêu, không gửi điện thoại; hệ thống thật vẫn báo CẦN CHÚ Ý) | AN TOÀN |
-| `Alt+T` | Vật chưa rõ gần miệng | CẦN CHÚ Ý |
+| `Alt+T` | Vật chưa rõ gần miệng; để yên 5 giây thì leo thang thành báo khẩn | CẦN CHÚ Ý → báo khẩn |
 | `Alt+Y` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
 | `Alt+P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |
+
+Vàng và đỏ khác nhau ở mức gấp, không phải ở chỗ có báo hay không: vàng vẫn tới điện thoại
+(rung 3 nhịp ngắn, nằm trên màn hình tới khi bấm; app Android dùng âm thông báo thường), đỏ dùng
+chuông báo thức và rung dài. Vàng kéo dài quá `phone_alerts.caution_escalate_s` (5 giây, chưa hiệu
+chỉnh) được gửi thêm một lần như đỏ; mức ghi trong số liệu vẫn là vàng. Bữa ăn (đồ ăn gần miệng,
+cầm nĩa), tay che miệng và tay gần mặt không có vật không leo thang.
 
 - Khi camera bật, tên vật của cảnh (dao, kéo…) được gắn lên khung và viền của vật thật mà camera
   thấy gần miệng nhất, nên chữ đi theo đạo cụ đang cầm. Không thấy vật nào thì vẽ một khung giả

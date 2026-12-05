@@ -20,6 +20,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image,UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
+from childsafe.alerts.escalation import CautionEscalation, escalation_text
 from childsafe.alerts.processor import CAUTION, DANGER, LEVEL_NAMES, NORMAL, AlertProcessor
 from childsafe.data.corruptions import KINDS, corrupt
 from childsafe.vision.geometry import MOUTH, GeometryExtractor
@@ -183,6 +184,8 @@ class RuntimeDemo(Demo):
         self.recording_full = False
         self.prev_frame_t = None
         self.slots = {}
+        if getattr(self, 'escalation', None) is not None:
+            self.escalation.reset()
 
     def _slot(self, shown_ids):
         """Short display number per person (1, 2, ...). Internal track IDs never repeat (alert
@@ -329,6 +332,12 @@ class RuntimeDemo(Demo):
             limitations.append('Chưa phát hiện người: đưa người và tay vào khung hình, tăng ánh sáng.')
         if any(row.get('roi_budget_skips',0) for row in out['feature_rows']):
             limitations.append('Thiếu thời gian để dò vật trong vùng nhỏ ở ảnh này; có thể bỏ sót vật ở xa.')
+        # A CAUTION that lasts is sent to the phone as urgent (alerts/escalation.py). Notification only:
+        # the level shown and written to the session rows stays CAUTION.
+        escalation = getattr(self, 'escalation', None)
+        if escalation is None:
+            escalation = self.escalation = CautionEscalation.from_config(self.cfg)
+        escalate = escalation.update(out.get('notify_level', out['level']), out.get('notify_reason', out['reason']), t)
         notifier = getattr(self, 'notifier', None)
         if notifier is not None:
             # Text only: level, reason and time leave this machine, never the image. Uses the
@@ -340,6 +349,9 @@ class RuntimeDemo(Demo):
             if level > previous and level >= CAUTION:
                 notifier.alert(level, 'ChildSafe: ' + ('NGUY HIỂM' if level >= DANGER else 'CHÚ Ý'),
                                f"{reason_vi(out.get('notify_reason', out['reason'])) or 'Vật cần chú ý'} · {time.strftime('%H:%M:%S')}")
+            if escalate:
+                notifier.alert(DANGER, 'ChildSafe: NGUY HIỂM', escalation_text(
+                    escalation.after_s, reason_vi(out.get('notify_reason', out['reason'])), time.strftime('%H:%M:%S')))
             if notifier.status['last_error']:
                 limitations.append('Chưa gửi được cảnh báo tới điện thoại ('+notifier.status['last_error']+').')
         max_gap = self.cfg['temporal'].get('max_gap_s',.25)
@@ -354,6 +366,7 @@ class RuntimeDemo(Demo):
                 'caregiver_action':caregiver_action(out['level'], out['observation'], out['green']),
                 'reason':reason_vi(out['reason']), 'limitations':limitations,
                 'notify':any(p['notify'] for p in people),
+                'escalated':escalation.active, 'escalate_after_s':escalation.after_s,
                 'detector_ok':detector.ok, 'classifier_ok':self.pipeline.classifier is not None and not self.pipeline.classifier_error,
                 'ms':round(out['inference_s']*1000,1), 'frame_gap_ms':round(frame_gap*1000,1),
                 'max_gap_ms':round(max_gap*1000,1), 'live_model':self.live_name}
@@ -430,6 +443,7 @@ def create_app(demo: Demo) -> FastAPI:
                 'product_scope':product_scope(demo.cfg, getattr(getattr(demo,'pipeline',None),'detector',None)),
                 'hazard_policy':demo.cfg.get('hazard_policy',{}),
                 'demo_scenes':scenes_for_page(),
+                'caution_escalate_s':CautionEscalation.from_config(demo.cfg).after_s,
                 'phone_alerts':(dict(demo.notifier.status, url=demo.notifier.url)
                                 if getattr(demo,'notifier',None) is not None else None),
                 "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")},
@@ -461,7 +475,7 @@ def create_app(demo: Demo) -> FastAPI:
         return Response(out.getvalue(), media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
 
     @app.post('/api/demo/alert')
-    def demo_alert(scene: str):
+    def demo_alert(scene: str, escalated: bool = False):
         """Phone copy of a simulated scene (page shortcut). Uses send(), not alert(): the real
         alerts' quiet times and phone_level stay untouched, and nothing enters the session rows."""
         if scene not in SCENES:
@@ -472,6 +486,13 @@ def create_app(demo: Demo) -> FastAPI:
         if notifier is None:
             return {'phone':'off'}
         now = time.monotonic()
+        if escalated:     # once per key press, after the scene has lasted: never throttled
+            if not SCENES[scene]['level'] == CAUTION:
+                return JSONResponse({'error':'only a caution scene escalates'},status_code=422)
+            demo.demo_phone_t = now
+            notifier.send(*phone_message(scene, time.strftime('%H:%M:%S'),
+                                         CautionEscalation.from_config(demo.cfg).after_s))
+            return {'phone':'urgent'}
         last = getattr(demo, 'demo_phone_t', None)
         if last is not None and now-last < PHONE_MIN_GAP_S:
             return {'phone':'throttled','retry_s':round(PHONE_MIN_GAP_S-(now-last),1)}

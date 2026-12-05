@@ -16,8 +16,9 @@ data class MouthEvidence(
     val knownBenignObject: Boolean = false,
 )
 
+/** urgent: a CAUTION that lasted escalateMs; sent once like a DANGER, while risk stays CAUTION. */
 data class CameraDecision(val risk: Risk, val observation: Observation,
-                          val reason: String, val notify: Boolean, val episode: Long)
+                          val reason: String, val notify: Boolean, val episode: Long, val urgent: Boolean = false)
 
 /** One gate per temporary person ID; resets on identity ambiguity/reconnect. */
 class CameraRiskGate(
@@ -28,6 +29,9 @@ class CameraRiskGate(
     private val cooldownMs: Long = 5000,
     private val calibrated: Boolean = false,
     private val benignDwellMs: Long = 3000,
+    // A CAUTION that lasts this long reaches the monitor phone once as urgent (0 = off). UNTUNED
+    // starting value, same as phone_alerts.caution_escalate_s in configs/default.yaml.
+    private val escalateMs: Long = 5000,
 ) {
     private var previous: Long? = null
     private var candidateSince: Long? = null
@@ -37,6 +41,10 @@ class CameraRiskGate(
     private var risk = Risk.NORMAL
     private var lastNotification: Long? = null
     private var episode = 0L
+    private var cautionSince: Long? = null
+    private var escalated = false   // escalated, or a DANGER was raised: nothing more to escalate
+
+    private fun endEscalation() { cautionSince = null; escalated = false }
 
     fun update(e: MouthEvidence, now: Long): CameraDecision {
         require(previous == null || now >= previous!!)
@@ -51,6 +59,7 @@ class CameraRiskGate(
         if (e.ambiguousPerson) {
             // Never carry another person's history through an ambiguous association.
             risk = Risk.NORMAL
+            endEscalation()
             lastEvidence = null
             lastStrongEvidence = null
             episode++
@@ -68,6 +77,7 @@ class CameraRiskGate(
             lastStrongEvidence = null
             if (risk != Risk.NORMAL) episode++
             risk = Risk.NORMAL
+            endEscalation()
             return decision("Vật đã rời vùng miệng trên ảnh", false)
         }
         // A hand at the face with no localized object cannot renew an event.
@@ -95,17 +105,28 @@ class CameraRiskGate(
         // Weaker current classification does not prove a known danger has ended.
         if (proposed.ordinal > risk.ordinal) risk = proposed
         if (old == Risk.NORMAL && risk != Risk.NORMAL) episode++
-        val notify = risk.ordinal > old.ordinal && (lastNotification == null ||
+        // A benign object (spoon, food) at the mouth is a meal: it never escalates.
+        var urgent = false
+        when {
+            risk == Risk.DANGER -> escalated = true
+            risk == Risk.CAUTION && !e.knownBenignObject -> {
+                if (cautionSince == null) cautionSince = now
+                if (escalateMs > 0 && !escalated && now - cautionSince!! >= escalateMs) { escalated = true; urgent = true }
+            }
+            else -> cautionSince = null
+        }
+        val notify = urgent || risk.ordinal > old.ordinal && (lastNotification == null ||
             now - lastNotification!! >= cooldownMs || risk == Risk.DANGER)
         if (notify) lastNotification = now
         val reason = when {
+            urgent -> "Dấu hiệu cần chú ý kéo dài ${if (escalateMs % 1000 == 0L) escalateMs / 1000 else escalateMs / 1000.0} giây; cần kiểm tra ngay"
             highEvidenceLost -> "Mất bằng chứng mask/nguy cơ cao; chỉ còn bằng chứng nghi ngờ, cần kiểm tra trực tiếp"
             risk == Risk.DANGER -> "Vật thuộc nhóm nguy hiểm có mask ổn định sát vùng miệng trên ảnh"
             e.categoryConflict -> "Hai mô hình chưa thống nhất loại vật; cần kiểm tra trực tiếp"
             risk == Risk.CAUTION -> "Có vật nghi ngờ sát vùng miệng; chưa đủ bằng chứng nguy cơ cao"
             else -> "Đang tích lũy bằng chứng vị trí vật"
         }
-        return decision(reason, notify)
+        return decision(reason, notify, urgent)
     }
 
     private fun lost(now: Long, reason: String): CameraDecision {
@@ -114,12 +135,13 @@ class CameraRiskGate(
             return CameraDecision(risk, Observation.DEGRADED, "$reason; giữ bằng chứng gần nhất trong thời gian ngắn", false, episode)
         if (risk != Risk.NORMAL) episode++
         risk = Risk.NORMAL
+        endEscalation()
         lastEvidence = null
         lastStrongEvidence = null
         return CameraDecision(risk, Observation.UNOBSERVABLE, "$reason; không kết luận an toàn", false, episode)
     }
 
-    private fun decision(reason: String, notify: Boolean) = CameraDecision(risk,
+    private fun decision(reason: String, notify: Boolean, urgent: Boolean = false) = CameraDecision(risk,
         if (calibrated) Observation.OBSERVABLE else Observation.DEGRADED,
-        if (calibrated) reason else "$reason. Ngưỡng Android chưa được kiểm chứng", notify, episode)
+        if (calibrated) reason else "$reason. Ngưỡng Android chưa được kiểm chứng", notify, episode, urgent)
 }

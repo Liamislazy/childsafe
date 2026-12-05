@@ -10,6 +10,7 @@ texts come from the same labels as real alerts, so the page looks the same as a 
 """
 from __future__ import annotations
 
+from childsafe.alerts.escalation import escalates, escalation_text
 from childsafe.alerts.processor import CAUTION, DANGER, LEVEL_NAMES, NORMAL
 from childsafe.product import caregiver_action
 from childsafe.web.labels import FOOD_NAMES, reason_vi
@@ -38,11 +39,14 @@ def scenes_for_page() -> dict:
     return {sid: dict(key=s['key'], level=s['level'], level_name=LEVEL_NAMES[s['level']],
                       label=s.get('label', ''), object=s['object'], name=s['name'], place=s['place'],
                       reason=reason_vi(s['reason']), food=FOOD_NAMES.get(s.get('food', ''), ''),
-                      caregiver_action=caregiver_action(s['level'], 'observable', True))
+                      caregiver_action=caregiver_action(s['level'], 'observable', True),
+                      escalates=s['level'] == CAUTION and escalates(s['reason']))
             for sid, s in SCENES.items()}
 
 
-def phone_message(scene_id: str, clock: str) -> tuple[int, str, str]:
+def phone_message(scene_id: str, clock: str, escalated_after_s: float = 0.) -> tuple[int, str, str]:
     """(level, title, body) for a simulated phone alert. KeyError for an unknown or NORMAL scene."""
     scene = SCENES[scene_id]
+    if escalated_after_s:   # a lasting CAUTION, sent like a DANGER (alerts/escalation.py)
+        return DANGER, PHONE_TITLE[DANGER], escalation_text(escalated_after_s, reason_vi(scene['reason']), clock)
     return scene['level'], PHONE_TITLE[scene['level']], f"{reason_vi(scene['reason'])} · {clock}"

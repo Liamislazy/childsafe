@@ -243,7 +243,8 @@ class NativeVision(private val context: Context): CameraEngine {
     private fun newHistory()=History(CameraRiskGate(maxGapMs=(temporal.getDouble("max_gap_s")*1000).toLong(),
         holdMs=(config.getJSONObject("smoothing").getDouble("lost_hold_s")*1000).toLong(),
         cautionMs=(rules.getDouble("caution_evidence_s")*1000).toLong(),dangerMs=(rules.getDouble("dwell_danger_s")*1000).toLong(),
-        cooldownMs=(temporal.getDouble("cooldown_s")*1000).toLong(),calibrated=false))
+        cooldownMs=(temporal.getDouble("cooldown_s")*1000).toLong(),calibrated=false,
+        escalateMs=((config.optJSONObject("phone_alerts")?.optDouble("caution_escalate_s",5.0) ?: 5.0)*1000).toLong()))
 
     override fun process(bitmap: Bitmap,captured: Long): VisionOutput {
         val started=SystemClock.elapsedRealtime()
@@ -266,7 +267,7 @@ class NativeVision(private val context: Context): CameraEngine {
             if(possible.size>1) ambiguous.addAll(possible.map{it.track.id})
             possible.singleOrNull()?.track?.id
         }
-        val rows=JSONArray(); val signatures=mutableListOf<String>(); var level=Risk.NORMAL; var notify=false; var aggregateReason="Chưa thấy người trong khung hình"
+        val rows=JSONArray(); val signatures=mutableListOf<String>(); var level=Risk.NORMAL; var notify=false; var urgent=false; var aggregateReason="Chưa thấy người trong khung hình"
         for(p in poses) {
             val h=people.getValue(p.track.id)
             var reason=p.reason; var local=false; var near=false; var reliable=false; var stable=false; var hazard=false; var conflict=false; var departure=false;var benign=false
@@ -324,6 +325,7 @@ class NativeVision(private val context: Context): CameraEngine {
                 .put("observation",decision.observation.name.lowercase()).put("reason",explanation.take(1000)))
             if(decision.risk.ordinal>=level.ordinal) { level=decision.risk; aggregateReason=explanation }
             notify=notify || decision.notify
+            if(decision.urgent) { urgent=true; signatures.add("urgent:${p.track.id}") }
         }
         // A disappeared track ends because observation was lost, not because it became safe.
         val ids=tracks.map{it.id}.toSet()
@@ -335,7 +337,7 @@ class NativeVision(private val context: Context): CameraEngine {
         val state=JSONObject().put("event_id",eventId)
             .put("kind",if(notify) "alert" else "status").put("captured_at_ms",System.currentTimeMillis()-(SystemClock.elapsedRealtime()-captured))
             .put("risk",level.name.lowercase()).put("observation",if(poses.isEmpty() || poses.none{it.visible}) "unobservable" else "degraded")
-            .put("reason",aggregateReason.take(1000)).put("people",rows)
+            .put("reason",aggregateReason.take(1000)).put("people",rows).put("urgent",urgent)
         return VisionOutput(state,notify,SystemClock.elapsedRealtime()-started,poses.size,objects.size)
     }
 

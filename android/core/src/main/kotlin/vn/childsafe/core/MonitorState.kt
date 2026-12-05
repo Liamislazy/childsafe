@@ -12,6 +12,7 @@ data class CameraResult(
     val observation: Observation,
     val reason: String,
     val isAlert: Boolean,
+    val urgent: Boolean = false,   // a lasting CAUTION escalated by the camera (CameraRiskGate)
 )
 
 data class MonitorView(
@@ -21,6 +22,7 @@ data class MonitorView(
     val reason: String,
     val notify: Boolean = false,
     val validUntilElapsedMs: Long = Long.MIN_VALUE,
+    val urgent: Boolean = false,   // notify like a DANGER although risk is CAUTION
 ) {
     val green: Boolean get() = connection == Connection.FRESH && risk == Risk.NORMAL &&
         observation == Observation.OBSERVABLE
@@ -79,9 +81,9 @@ class MonitorState(private val freshMs: Long = 2500, private val cooldownMs: Lon
         val cooldownPassed = lastNotification == Long.MIN_VALUE || now - lastNotification >= cooldownMs
         val escalated = value.risk.ordinal > lastNotifiedRisk.ordinal
         val notify = !bootstrap && value.isAlert && newEvent && value.risk != Risk.NORMAL &&
-            now >= mutedUntil && (cooldownPassed || escalated || value.risk == Risk.DANGER)
+            now >= mutedUntil && (cooldownPassed || escalated || value.risk == Risk.DANGER || value.urgent)
         if (notify) { lastNotification = now; lastNotifiedRisk = value.risk }
-        return view(now).copy(notify = notify)
+        return view(now).copy(notify = notify, urgent = notify && value.urgent)
     }
 
     fun view(now: Long): MonitorView {

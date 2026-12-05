@@ -91,4 +91,13 @@ class MonitorStateTest {
         assertTrue(s.accept(event(2),"one",0,2000).notify)
         assertFalse(s.accept(event(3,id="event-2"),"one",0,2100).notify)
     }
+
+    @Test fun urgentCautionBypassesCooldownAndIsMarked() {
+        val s = MonitorState()
+        assertTrue(s.accept(event(risk = Risk.CAUTION), "one", 0, 0).notify)
+        val urgent = s.accept(CameraResult("one", 1, "u", Risk.CAUTION, Observation.DEGRADED, "kéo dài", true, urgent = true), "one", 0, 1)
+        assertTrue(urgent.notify && urgent.urgent)
+        assertEquals(Risk.CAUTION, urgent.risk)
+        assertFalse(s.accept(event(2, Risk.CAUTION), "one", 0, 2).urgent)
+    }
 }
