@@ -86,6 +86,17 @@ class MainActivity : ComponentActivity() {
         root.addView(nav)
         setContentView(root)
         render()
+        if (!Terms.accepted(this)) askTerms()
+    }
+
+    // Terms of use (Terms.kt): asked before anything else is used; declining stops the services and closes.
+    private fun askTerms() {
+        Terms.ask(this, onAccept = { message.text = "Đã đồng ý điều khoản sử dụng (phiên bản ${Terms.VERSION})." },
+            onDecline = {
+                stopService(Intent(this, MonitorService::class.java))
+                stopService(Intent(this, CameraNodeService::class.java))
+                finish()
+            })
     }
 
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
@@ -219,6 +230,7 @@ class MainActivity : ComponentActivity() {
         card("Phạm vi nguyên mẫu", "Hỗ trợ chú ý khi vật cầm tay tiến sát vùng miệng. Không xác nhận nuốt hay nghẹn. Chưa kiểm chứng triển khai thực tế.")
         card("Phạm vi vật hiện tại", "Nguy cơ cao cần mask đủ tin cậy và loại vật thống nhất; detector hiện hỗ trợ dao, kéo, nĩa cho nhánh này. Bút, đũa và đồng xu chưa có model định vị riêng. Vật khác có thể chỉ tạo cảnh giác hoặc không được nhận ra.")
         card("Kết nối", "Dịch vụ truyền sự kiện cần được cấu hình riêng. Nhận cảnh báo Internet khi điện thoại ngủ cần kiểm thử thêm; chưa có thông báo đẩy FCM trong bản này.")
+        button("Điều khoản sử dụng") { Terms.showFull(this) { message.text = "Đã rút lại đồng ý."; askTerms() } }
         button("Cài đặt âm báo và quyền thông báo") { startActivity(Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(android.provider.Settings.EXTRA_APP_PACKAGE,packageName)) }
         button("Kiểm tra khả năng chạy mô hình trên máy") { startActivity(Intent(this,DeviceCheckActivity::class.java)) }
         button("Quản lý camera đã ghép đôi") { network {

@@ -2,7 +2,10 @@
 
 Điều khoản đầy đủ: trang `/terms` (`src/childsafe/web/static/terms.html`), phiên bản 2026-12-06.
 Trang chính hỏi đồng ý trước lần bật camera đầu tiên; đồng ý chỉ lưu trong trình duyệt (localStorage),
-rút lại được ở cuối trang `/terms`. Đổi số phiên bản thì mọi người phải đồng ý lại.
+rút lại được ở cuối trang `/terms`. App Android hỏi đồng ý khi mở lần đầu và trước khi bật máy camera
+(`android/app/src/main/kotlin/vn/childsafe/app/Terms.kt`); không đồng ý thì app đóng. Đồng ý lưu trên
+điện thoại; rút lại ở Cài đặt → Điều khoản sử dụng. Web và app dùng cùng số phiên bản; đổi số thì mọi
+người phải đồng ý lại.
 
 ## Điều khoản trong một phút
 
@@ -70,6 +73,6 @@ phải tương thích AGPL-3.0 vì có YOLO.
 
 ## Chưa làm / chưa chắc
 
-- App Android chưa có màn hình đồng ý riêng (điều khoản có nhắc tới app).
+- Màn hình đồng ý của app Android mới chạy trong test giả lập (Robolectric), chưa xem trên điện thoại thật.
 - Hai mục luật ở trên chưa đối chiếu văn bản gốc; giấy phép từng tệp mô hình MediaPipe và trọng số pretrained chưa kiểm tra.
 - Điều khoản do học sinh soạn cho dự án, chưa được người có chuyên môn pháp lý xem.

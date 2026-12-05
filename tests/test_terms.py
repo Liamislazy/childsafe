@@ -22,3 +22,12 @@ def test_terms_page_is_served_and_the_camera_waits_for_consent():
     assert f"TERMS_VERSION = '{version}'" in index         # page and terms ask for the same version
     assert 'href="/terms"' in index and 'id="termsDialog"' in index
     assert "if (!termsAccepted()) { askTerms(); return; }" in index
+
+
+def test_android_app_asks_for_the_same_terms_version():
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    html = (root / 'src/childsafe/web/static/terms.html').read_text(encoding='utf-8')
+    kotlin = (root / 'android/app/src/main/kotlin/vn/childsafe/app/Terms.kt').read_text(encoding='utf-8')
+    version = html.split('id="termsVersion">')[1].split('<')[0]
+    assert f'const val VERSION = "{version}"' in kotlin

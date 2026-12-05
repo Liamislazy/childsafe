@@ -72,7 +72,10 @@ class CameraActivity: ComponentActivity() {
             else {
                 val needed=mutableListOf(Manifest.permission.CAMERA)
                 if(Build.VERSION.SDK_INT>=33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
-                permission.launch(needed.toTypedArray())
+                val go={ permission.launch(needed.toTypedArray()) }
+                // The camera never starts without consent to the current terms (Terms.kt).
+                if(Terms.accepted(this@CameraActivity)) go()
+                else Terms.ask(this@CameraActivity,go) { status.text="Cần đồng ý điều khoản sử dụng trước khi bật máy camera." }
             }
         }}
         root.addView(toggle)
