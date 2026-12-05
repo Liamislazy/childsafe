@@ -155,8 +155,28 @@ webcam cục bộ, không nhận camera URL có mật khẩu.
   tensor với PyTorch: sai lệch tuyệt đối tối đa khoảng `7.48e-4` và `9.78e-6`.
   Tự kiểm tra điện thoại dùng logits classifier và 64 giá trị mỗi đầu ra detector;
   không kiểm tra độ chính xác cảnh thật hay toàn bộ hậu xử lý.
-- Chưa có FPS camera, độ trễ hai thiết bị, recall sự kiện hoặc cảnh báo nhầm/giờ
-  đo trên điện thoại; chưa đo nóng máy/chạy lâu/khóa màn hình.
+- Chưa có độ trễ hai thiết bị, recall sự kiện hoặc cảnh báo nhầm/giờ đo trên điện
+  thoại; chưa đo nóng máy/chạy lâu/khóa màn hình.
+
+## Tốc độ khi POCO X7 Pro làm camera (05/12/2026)
+
+Đo bằng `CameraStats.kt` (một dòng JSON mỗi 10 s vào logcat, chỉ số, không ảnh) và
+`scripts/phone_camera_stats.py`. Một phiên khoảng 130 s: camera sau, một người trong
+khung, detector 320 px, ONNX NNAPI (có thể có CPU fallback), chưa ghép đôi nên không
+gửi gì đi (chế độ chỉ đo). Số liệu gốc: `outputs/phone_stats/poco_x7_pro_20261205.jsonl`.
+
+| Chỉ số (cả phiên, 792 khung) | Giá trị |
+|---|---|
+| Khung được phân tích mỗi giây | 6,1 |
+| Thời gian xử lý mỗi khung (từ lúc nhận ảnh đến có kết quả) | trung vị 164 ms, p95 180 ms, lớn nhất 513 ms |
+| Riêng mô hình và luật | trung vị 105 ms, p95 119 ms |
+| Từ cảm biến đến lúc bắt đầu xử lý | trung vị 103 ms, p95 178 ms (chỉ tham khảo: phụ thuộc đồng hồ của camera) |
+| Khung chậm quá 250 ms (bị bỏ, không tạo cảnh báo) | 8 / 792 (khoảng 1%) |
+
+Một lần đo, một điều kiện: chưa phải số liệu nhiều người, thiếu sáng, chạy lâu hay
+máy nóng. Không phải độ trễ cảnh báo tới máy theo dõi (chưa đo đường relay).
+Đo lại: cắm cáp, bật Gỡ lỗi USB, mở camera trong app rồi chạy
+`.venv\Scripts\python scripts\phone_camera_stats.py --seconds 120 --label "..."`.
 
 ## Dựng lại
 

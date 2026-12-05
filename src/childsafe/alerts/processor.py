@@ -279,6 +279,13 @@ class AlertProcessor:
             detected_hazard is not None or (status == 'unsafe' and
             (not modern or hazard.status == 'known_hazard') and p_unsafe >= rc['p_unsafe_danger'])))
 
+        food = food_category(f, obj_class, class_conf, status, self.cfg) if modern and self.c.object_gate else ''
+        # rules.any_object_danger (product decision 2026-12-05): any held object that is not food is
+        # DANGER at the mouth, with the same evidence as a knife: a reliable visible mask, near the
+        # mouth for dwell_danger_s. A box-only / uncertain localization still only reaches CAUTION.
+        any_object = bool(modern and self.c.object_gate and rc.get('any_object_danger', False)
+                          and object_present and not food)
+
         # ---- D3 alert matrix ------------------------------------------------------------
         level, reason = NORMAL, ""
         if near:
@@ -286,6 +293,8 @@ class AlertProcessor:
                     and (not modern or f.get('proximity_evidence', False))):
                 level, reason = DANGER, ("detected hazard near mouth in image" if hazard_source == 'detector'
                                          else "unsafe object near mouth in image")
+            elif any_object and dwell >= rc['dwell_danger_s'] and f.get('proximity_evidence', False):
+                level, reason = DANGER, 'non-food object near mouth'
             elif status in ("unsafe", "uncertain", "none"):
                 level, reason = CAUTION, f"{status} object near mouth"
             elif modern:
@@ -351,7 +360,6 @@ class AlertProcessor:
         # Food at the mouth (food.*) stays CAUTION on screen, since food is a common choking cause,
         # but is named as eating so the page and phones can treat a meal differently. DANGER and the
         # knife/scissors/fork-in-hand reasons are never renamed.
-        food = food_category(f, obj_class, class_conf, status, self.cfg) if modern and self.c.object_gate else ''
         eating = bool(food and level == CAUTION and reason in MOUTH_CAUTION_REASONS and detected_hazard is None)
         if eating:
             reason = 'food near mouth'

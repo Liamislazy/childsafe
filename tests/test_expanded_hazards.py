@@ -7,6 +7,9 @@ import pytest
 
 from childsafe.alerts.processor import AlertProcessor
 from childsafe.config import load_config
+
+# Checks the known-hazard policy; rules.any_object_danger is tested in test_any_object_danger.py.
+pytestmark = pytest.mark.usefixtures('known_hazards_only')
 from childsafe.evaluation.replay import replay
 from childsafe.product import product_scope
 from childsafe.vision.detection import Detection, SupplementalDetector, detector_hash

@@ -51,8 +51,8 @@ def test_food_at_the_mouth_stays_caution_on_screen_but_not_for_the_phone():
     assert out['notify_level'] == 0 and out['feature_rows'][0]['eating']
 
 
-def test_other_object_at_the_mouth_still_reaches_the_phone():
-    out = run('cell phone')
+def test_other_object_at_the_mouth_is_danger_and_reaches_the_phone():
+    out = run('cell phone')         # rules.any_object_danger: any non-food object at the mouth
     person = out['persons'][0]
-    assert out['level'] == 1 and not person['eating'] and person['food'] == ''
-    assert out['notify_level'] == 1 and out['reason'] != 'food near mouth'
+    assert out['level'] == 2 and not person['eating'] and person['food'] == ''
+    assert out['notify_level'] == 2 and out['reason'] == 'non-food object near mouth'

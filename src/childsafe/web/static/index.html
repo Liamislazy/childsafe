@@ -433,21 +433,29 @@ const CLASSIFIER_KINDS = new Set(['knife', 'fork', 'spoon', 'scissors', 'sports 
 const heldName = (classifierName, yoloLabel) =>
   !yoloLabel || CLASSIFIER_KINDS.has(yoloLabel) ? classifierName : yoloLabel;
 
+// With no risk found, "BÌNH THƯỜNG" is only claimed when the camera actually sees: nobody in view,
+// a person whose face is not found, or an unobservable image all read "KHÔNG KẾT LUẬN" instead.
+// A raised level (CHÚ Ý / NGUY CƠ CAO) always wins. People judged adults (age filter) do not count.
+const personInconclusive = p => p.level === 0 && !p.ignored_adult && (p.face === false || p.image_observation === 'unobservable');
+const frameInconclusive = res => res.level === 0
+  && (!res.people.some(p => !p.ignored_adult) || res.people.some(personInconclusive));
+
 function renderRuntime(res) {
   const names = ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
   const status = $('runtimeStatus');
   status.replaceChildren();
-  // Always show the danger level; observation quality is a separate note (it is never "complete"
-  // while the camera is uncalibrated, which used to hide NORMAL behind a grey badge).
-  // Exception: with no risk found and the mouth/image unobservable, say "inconclusive" instead.
-  const inconclusive = p => p.level === 0 && p.image_observation === 'unobservable';
-  const allInconclusive = res.level === 0 && res.people.length > 0 && res.people.every(inconclusive);
+  const inconclusive = personInconclusive;
+  const allInconclusive = frameInconclusive(res);
   const heading = document.createElement('h3');
   heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : names[res.level];
   heading.className = allInconclusive || (res.level === 0 && !res.green) ? 'limited' : ['normal', 'caution', 'danger'][res.level];
   status.append(heading);
   const line = (text, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; return p; };
-  if (res.caregiver_action) status.append(line(res.caregiver_action));
+  // The server's level-0 advice can say "keep watching" while a face is missing; match the heading.
+  const action = !allInconclusive ? res.caregiver_action
+    : !res.people.some(p => !p.ignored_adult) ? 'Không thấy ai trong khung hình. Chỉnh camera để thấy bé.'
+    : 'Kiểm tra trực tiếp khi cần; điều chỉnh góc nhìn hoặc ánh sáng nếu vùng miệng bị che hay quá nhỏ.';
+  if (action) status.append(line(action));
   if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
   const broken = [!res.detector_ok && 'bộ định vị lỗi', !res.classifier_ok && 'bộ phân loại lỗi'].filter(Boolean);
   status.append(line([`${res.people.length} người`, `${res.objects.length} vật`, ...broken].join(' · '), 'note'));
@@ -477,7 +485,7 @@ function renderRuntime(res) {
     head.append(title, chip); card.append(head);
     const unseen = inconclusive(person);
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
-    level.textContent=unseen ? 'KHÔNG KẾT LUẬN · camera không nhìn rõ'
+    level.textContent=unseen ? (person.face === false ? 'KHÔNG KẾT LUẬN · không thấy mặt' : 'KHÔNG KẾT LUẬN · camera không nhìn rõ')
                              : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
     if (person.level===0 && !person.green) level.classList.add('muted');
     card.append(level);
@@ -539,7 +547,7 @@ function draw(res) {
   const P = ([x, y]) => [ox + x * s, oy + y * s];
   const worst = res.level;
   const css = LEVEL_COLOR();
-  const col = css.getPropertyValue(worst===0 && !res.green ? '--idle' : ["--normal", "--caution", "--danger"][worst]).trim();
+  const col = css.getPropertyValue(worst===0 && (!res.green || frameInconclusive(res)) ? '--idle' : ["--normal", "--caution", "--danger"][worst]).trim();
   ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.strokeRect(2, 2, st.width - 4, st.height - 4);
   for (const person of res.people) {
   if (person.box) { const [a, b] = [P([person.box[0], person.box[1]]), P([person.box[2], person.box[3]])];

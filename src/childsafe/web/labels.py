@@ -35,6 +35,7 @@ REASONS = {
     'adult; alerts not raised':'Người lớn: không phát cảnh báo',
     'only adults in view':'Chỉ thấy người lớn; chưa thấy trẻ để kết luận',
     'food near mouth':'Bé đang ăn: đồ ăn gần miệng (không gửi điện thoại)',
+    'non-food object near mouth':'Vật không phải đồ ăn ở sát miệng',
 }
 
 FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 'orange':'cam', 'broccoli':'bông cải',

@@ -4,6 +4,10 @@ import math
 from childsafe.alerts.event_log import EventLogger
 from childsafe.alerts.processor import AlertProcessor, DANGER
 from childsafe.config import load_config
+import pytest
+
+# Checks the known-hazard policy; rules.any_object_danger is tested in test_any_object_danger.py.
+pytestmark = pytest.mark.usefixtures('known_hazards_only')
 
 
 def f(t, **overrides):

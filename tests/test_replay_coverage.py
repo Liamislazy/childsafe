@@ -2,6 +2,10 @@ import math
 import pandas as pd
 from childsafe.alerts.processor import AlertProcessor, DANGER
 from childsafe.config import load_config
+import pytest
+
+# Checks the known-hazard policy; rules.any_object_danger is tested in test_any_object_danger.py.
+pytestmark = pytest.mark.usefixtures('known_hazards_only')
 from childsafe.evaluation.replay import replay, aggregate_results
 from childsafe.evaluation.coverage import observation_metrics
 
