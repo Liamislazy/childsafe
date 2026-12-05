@@ -191,7 +191,7 @@
   <p class="note" style="margin:0">Dùng khi không được mang dao, kéo thật. Bản demo này không hiện chữ mô phỏng trên màn hình; cảnh mô phỏng
     không phải kết quả của model và không ghi vào số liệu phiên. Chạy được cả khi camera tắt.</p>
   <table id="simKeys"></table>
-  <label class="note"><input id="simPhone" type="checkbox" checked> Gửi bản mô phỏng tới điện thoại (<kbd>P</kbd>)</label>
+  <label class="note"><input id="simPhone" type="checkbox" checked> Gửi bản mô phỏng tới điện thoại (<kbd>Alt+P</kbd>)</label>
   <p id="simStatus" class="note" role="status"></p>
 </aside>
 
@@ -588,12 +588,12 @@ function draw(res) {
 
 
 // ---------- simulated alerts for the demo (keyboard shortcuts) ----------
-// Real knives/scissors cannot be brought to school, so the presenter switches scenes with keys 1-5
-// (0/Esc turns it off). A scene replaces what the page shows, using the same reason and action
+// Real knives/scissors cannot be brought to school, so the presenter switches scenes with Alt+Q/W/E/R/T
+// (Alt+Y or Esc turns it off). A scene replaces what the page shows, using the same reason and action
 // texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
 // reaches the alert processor, the session CSV or the real phone quiet times.
 let sim = null, simStart = 0;
-const simEntry = key => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === key);
+const simEntry = letter => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === letter);
 
 function simulated(res) {
   const scene = info.demo_scenes[sim];
@@ -640,9 +640,9 @@ function renderSim() { const res = simulated(null); draw(res); renderRuntime(res
 
 function renderSimKeys() {
   const rows = Object.values(info?.demo_scenes || {}).map(s =>
-    [s.key, `${s.name} → ${s.level === 2 ? 'NGUY CƠ CAO' : 'CẦN CHÚ Ý'}`, s.key]);
-  rows.push(['0 / Esc', 'Tắt mô phỏng, quay lại kết quả thật', ''], ['P', 'Bật/tắt gửi tới điện thoại', 'p'],
-            ['H', 'Ẩn/hiện bảng này', 'h']);
+    ['Alt+'+s.key, `${s.name} → ${s.level === 2 ? 'NGUY CƠ CAO' : 'CẦN CHÚ Ý'}`, s.key]);
+  rows.push(['Alt+Y / Esc', 'Tắt mô phỏng, quay lại kết quả thật', ''], ['Alt+P', 'Bật/tắt gửi tới điện thoại', 'P'],
+            ['Alt+H', 'Ẩn/hiện bảng này', 'H']);
   $('simKeys').replaceChildren(...rows.map(([key, text, k]) => {
     const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
     for (const part of key.split(' / ')) { const kb = document.createElement('kbd'); kb.textContent = part; a.append(kb, ' '); }
@@ -653,7 +653,7 @@ function renderSimKeys() {
 }
 
 async function simPhone(id) {
-  if (!$('simPhone').checked) { $('simStatus').textContent = 'Không gửi tới điện thoại (đang tắt, phím P).'; return; }
+  if (!$('simPhone').checked) { $('simStatus').textContent = 'Không gửi tới điện thoại (đang tắt, Alt+P).'; return; }
   try {
     const out = await (await fetch('/api/demo/alert?'+new URLSearchParams({scene: id}), {method: 'POST'})).json();
     $('simStatus').textContent = {
@@ -693,20 +693,26 @@ setInterval(() => {
 }, 500);
 
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !info?.demo_scenes) return;
-  if (e.target.closest?.('select, textarea, [contenteditable], input:not([type=checkbox]):not([type=range])')) return;
-  if ($('phoneDialog').open) return;
-  const key = e.key.toLowerCase();
-  if (key === '0' || key === 'escape') { if (sim) { e.preventDefault(); setSim(null); } return; }
-  if (key === 'h' || key === '?') { $('simHelp').classList.toggle('hidden'); renderSimKeys(); return; }
-  if (key === 'p') {
+  if (e.repeat || !info?.demo_scenes || $('phoneDialog').open) return;
+  if (e.key === 'Escape') { if (sim) { e.preventDefault(); setSim(null); } return; }
+  // Alt + a top-row letter. e.code is the physical key, so a Vietnamese input method (Telex: w -> ư)
+  // or the keyboard layout does not change which scene a key picks. preventDefault keeps the browser
+  // from opening its own Alt menus (Alt+E, Alt+T, Alt+H in some browsers).
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !e.code.startsWith('Key')) return;
+  const letter = e.code.slice(3);
+  if (letter === 'Y') { e.preventDefault(); if (sim) setSim(null); return; }
+  if (letter === 'H') { e.preventDefault(); $('simHelp').classList.toggle('hidden'); renderSimKeys(); return; }
+  if (letter === 'P') {
+    e.preventDefault();
     $('simPhone').checked = !$('simPhone').checked;
     $('simStatus').textContent = $('simPhone').checked ? 'Sẽ gửi bản mô phỏng tới điện thoại.' : 'Không gửi tới điện thoại.';
     return;
   }
-  const entry = simEntry(e.key);
+  const entry = simEntry(letter);
   if (entry) { e.preventDefault(); setSim(entry[0]); }
 });
+// Windows moves focus to the browser menu when Alt is released on its own; keep it on the page.
+document.addEventListener('keyup', e => { if (e.key === 'Alt' && info?.demo_scenes) e.preventDefault(); });
 
 // ---------- wiring ----------
 document.addEventListener('visibilitychange',()=>{

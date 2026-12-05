@@ -17,16 +17,16 @@ from childsafe.web.labels import FOOD_NAMES, reason_vi
 # key: keyboard shortcut. place: where the fake object is drawn ('hand' or 'mouth').
 # reason: the English reason string the real alert processor emits for this case.
 SCENES = {
-    'knife_hand': dict(key='1', level=DANGER, object='knife', name='Dao trên tay', place='hand',
+    'knife_hand': dict(key='Q', level=DANGER, object='knife', name='Dao trên tay', place='hand',
                        reason='knife or scissors held in hand'),
-    'scissors_hand': dict(key='2', level=DANGER, object='scissors', name='Kéo trên tay', place='hand',
+    'scissors_hand': dict(key='W', level=DANGER, object='scissors', name='Kéo trên tay', place='hand',
                           reason='knife or scissors held in hand'),
-    'knife_mouth': dict(key='3', level=DANGER, object='knife', name='Dao sát miệng', place='mouth',
+    'knife_mouth': dict(key='E', level=DANGER, object='knife', name='Dao sát miệng', place='mouth',
                         reason='detected hazard near mouth in image'),
     # Food stays CAUTION on screen but, like a real alert, reaches phones only if food.notify_phone.
-    'food_mouth': dict(key='4', level=CAUTION, object='banana', name='Đồ ăn gần miệng', place='mouth',
+    'food_mouth': dict(key='R', level=CAUTION, object='banana', name='Đồ ăn gần miệng', place='mouth',
                        reason='food near mouth', food='banana'),
-    'unknown_mouth': dict(key='5', level=CAUTION, object='', name='Vật chưa rõ gần miệng', place='mouth',
+    'unknown_mouth': dict(key='T', level=CAUTION, object='', name='Vật chưa rõ gần miệng', place='mouth',
                           reason='possible held object near mouth; localization uncertain'),
 }
 

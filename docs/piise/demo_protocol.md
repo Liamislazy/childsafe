@@ -30,17 +30,17 @@ trình bày đúng thất bại và phân biệt lỗi detector, mốc, classifi
 ## Mô phỏng cảnh báo bằng phím tắt (khi không được mang dao/kéo)
 
 Trang web demo có chế độ mô phỏng để cho giám khảo xem giao diện cảnh báo trông thế nào.
-Nhấn `H` để xem bảng phím; chạy được cả khi camera tắt.
+Nhấn `Alt+H` để xem bảng phím; chạy được cả khi camera tắt.
 
 | Phím | Cảnh | Mức hiển thị |
 |---|---|---|
-| `1` | Dao trên tay | NGUY CƠ CAO |
-| `2` | Kéo trên tay | NGUY CƠ CAO |
-| `3` | Dao sát miệng | NGUY CƠ CAO |
-| `4` | Đồ ăn gần miệng (không gửi điện thoại, như cảnh báo thật) | CẦN CHÚ Ý |
-| `5` | Vật chưa rõ gần miệng | CẦN CHÚ Ý |
-| `0` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
-| `P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |
+| `Alt+Q` | Dao trên tay | NGUY CƠ CAO |
+| `Alt+W` | Kéo trên tay | NGUY CƠ CAO |
+| `Alt+E` | Dao sát miệng | NGUY CƠ CAO |
+| `Alt+R` | Đồ ăn gần miệng (không gửi điện thoại, như cảnh báo thật) | CẦN CHÚ Ý |
+| `Alt+T` | Vật chưa rõ gần miệng | CẦN CHÚ Ý |
+| `Alt+Y` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
+| `Alt+P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |
 
 - Khi camera bật, tên vật của cảnh (dao, kéo…) được gắn lên khung và viền của vật thật mà camera
   thấy gần miệng nhất, nên chữ đi theo đạo cụ đang cầm. Không thấy vật nào thì vẽ một khung giả

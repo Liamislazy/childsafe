@@ -16,7 +16,7 @@ def test_scenes_use_real_alert_texts_and_unique_keys():
         scenes = TestClient(create_app(demo)).get('/api/info').json()['demo_scenes']
     finally:
         demo.close()
-    assert sorted(s['key'] for s in scenes.values()) == ['1', '2', '3', '4', '5']
+    assert sorted(s['key'] for s in scenes.values()) == ['E', 'Q', 'R', 'T', 'W']
     assert scenes['knife_hand']['level'] == DANGER and scenes['food_mouth']['level'] == CAUTION
     for sid, scene in scenes.items():
         assert scene['reason'] == REASONS[SCENES[sid]['reason']]   # same text as a real alert
