@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         MonitorData.cameras.forEach { (_, item) ->
             val (name, stored) = item
             val v = stored.atTime(android.os.SystemClock.elapsedRealtime())
-            val riskLabel = when(v.risk) { Risk.DANGER -> "Nguy cơ cao"; Risk.CAUTION -> "Cần chú ý"; else -> if(v.green) "Chưa ghi nhận nguy cơ" else "Chưa quan sát rõ" }
+            val riskLabel = when(v.risk) { Risk.DANGER -> "Nguy cơ cao"; Risk.CAUTION -> "Cần chú ý"; else -> if(v.green) "Bình thường" else "Chưa quan sát rõ" }
             val label = if(v.connection != Connection.FRESH) {
                 val lost = if(v.connection == Connection.OFFLINE) "Mất kết nối" else "Dữ liệu đã cũ"
                 if(v.risk != null && v.risk != Risk.NORMAL) "$riskLabel gần nhất · $lost" else lost
