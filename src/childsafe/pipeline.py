@@ -496,7 +496,8 @@ class FramePipeline:
                 state['mask_evidence'].reset()
             out = self._apply_age(state['processor'].step(f, obj_result), state)
             f['ignored_adult'] = out['ignored_adult']
-            f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source')})
+            f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source',
+                                         'food','eating')})
             out.update(person_id=pid, box=track.box, session_id=self.session_id, visible=True)
             state['box'] = track.box
             f.update({k: obj_result.get(k, math.nan) if obj_result else ('' if k == 'obj_class' else math.nan)
@@ -575,6 +576,12 @@ class FramePipeline:
                          d=math.nan, near=False, dwell=0., obj_status='none', obj_class='', p_unsafe=math.nan)
         if outputs and not considered:
             aggregate['reason'] = 'only adults in view'
+        # Level for phone notifications: a CAUTION that is only someone eating stays on screen but
+        # is not pushed (food.notify_phone false), so a meal does not buzz the phone every bite.
+        quiet_food = not self.cfg.get('food', {}).get('notify_phone', True)
+        phone = [o for o in considered if not (quiet_food and o.get('eating'))]
+        aggregate['notify_level'] = max((o['level'] for o in phone), default=0)
+        aggregate['notify_reason'] = '; '.join(sorted({o['reason'] for o in phone if o['reason']}))
         if not outputs:
             aggregate['reason'] = 'no observable person; detector limited' if not self.detector.ok else 'no observable person'
             # Preserve empty/failed source intervals in replay and coverage denominators.

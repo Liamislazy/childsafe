@@ -34,7 +34,12 @@ REASONS = {
     'fork held in hand':'Đang cầm nĩa trên tay',
     'adult; alerts not raised':'Người lớn: không phát cảnh báo',
     'only adults in view':'Chỉ thấy người lớn; chưa thấy trẻ để kết luận',
+    'food near mouth':'Bé đang ăn: đồ ăn gần miệng (không gửi điện thoại)',
 }
+
+FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 'orange':'cam', 'broccoli':'bông cải',
+              'carrot':'cà rốt', 'hot dog':'xúc xích', 'pizza':'pizza', 'donut':'bánh vòng', 'cake':'bánh ngọt',
+              'fruit':'trái cây'}
 
 AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 

@@ -29,7 +29,7 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import AGE_GROUPS, reason_vi
+from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
 from childsafe.web.simulation import PHONE_MIN_GAP_S, SCENES, phone_message, scenes_for_page
@@ -265,6 +265,9 @@ class RuntimeDemo(Demo):
                 'age_group': person.get('age_group', 'unknown'),
                 'age_name': AGE_GROUPS.get(person.get('age_group', 'unknown'), 'chưa rõ tuổi'),
                 'ignored_adult': bool(person.get('ignored_adult')),
+                # '' when nothing is held; the page shows "đồ vật khác" for a held non-food object.
+                'food': FOOD_NAMES.get(person.get('food', ''), person.get('food', '')),
+                'eating': bool(person.get('eating')),
                 'face_body_ratio': _nan_to_none(features.get('face_body_ratio', math.nan)),
                 'face_body_median': _nan_to_none(features.get('face_body_median', math.nan)),
                 'age_samples': int(features.get('age_samples', 0) or 0),
@@ -331,11 +334,12 @@ class RuntimeDemo(Demo):
             # Text only: level, reason and time leave this machine, never the image. Uses the
             # frame's overall level, not per person: track IDs change and each new ID would
             # buzz again. notifier.alert adds a quiet time per level.
-            level, previous = out['level'], getattr(self, 'phone_level', NORMAL)
+            # notify_level leaves out someone only eating (food.notify_phone), which stays on screen.
+            level, previous = out.get('notify_level', out['level']), getattr(self, 'phone_level', NORMAL)
             self.phone_level = level
             if level > previous and level >= CAUTION:
                 notifier.alert(level, 'ChildSafe: ' + ('NGUY HIỂM' if level >= DANGER else 'CHÚ Ý'),
-                               f"{reason_vi(out['reason']) or 'Vật cần chú ý'} · {time.strftime('%H:%M:%S')}")
+                               f"{reason_vi(out.get('notify_reason', out['reason'])) or 'Vật cần chú ý'} · {time.strftime('%H:%M:%S')}")
             if notifier.status['last_error']:
                 limitations.append('Chưa gửi được cảnh báo tới điện thoại ('+notifier.status['last_error']+').')
         max_gap = self.cfg['temporal'].get('max_gap_s',.25)

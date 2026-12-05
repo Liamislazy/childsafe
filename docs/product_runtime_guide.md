@@ -57,6 +57,14 @@ trạng thái chung là "chỉ thấy người lớn; chưa thấy trẻ để k
 chọn theo lập luận, chưa đo, chưa từng kiểm tra trên trẻ thật. Khi người lớn đóng vai trẻ (demo
 của nhóm, phiên thử người lớn) phải tắt bằng `--no-age-filter`; `profile_live_session.py` tự tắt.
 
+**Đồ ăn hay đồ vật khác** (`food`, `alerts/hazards.py` `food_category`): vật trong tay là đồ ăn khi
+YOLO gọi tên một lớp đồ ăn của COCO (chuối, táo, bánh mì kẹp, cam, bông cải, cà rốt, xúc xích, pizza,
+bánh vòng, bánh ngọt), hoặc, chỉ khi YOLO không gọi tên gì, khi bộ phân loại ChildSUn nói "fruit".
+Đồ ăn gần miệng vẫn là **CHÚ Ý** trên màn hình (thức ăn là nguyên nhân hóc thường gặp) với lý do
+"Bé đang ăn", nhưng không gửi điện thoại (`food.notify_phone: false`). Không bao giờ áp dụng cho
+NGUY HIỂM hay dao/kéo/nĩa trong tay. Cơm, bún, phở và phần lớn món Việt không có trong danh sách
+COCO nên sẽ hiện là "đồ vật khác". Ngưỡng là giá trị khởi đầu, chưa tinh chỉnh.
+
 **Số người tối đa** (`runtime.max_people`, mặc định 6, `--max-people 1..10`): vượt số này thì mọi
 người đang theo dõi bị coi là không rõ danh tính và không ai đạt NGUY HIỂM. Mỗi người thêm một
 lượt tìm mốc mặt và tay mỗi khung, nên khung chậm hơn.

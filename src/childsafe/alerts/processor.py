@@ -13,11 +13,16 @@ from dataclasses import dataclass, fields
 
 from childsafe.alerts.temporal import Hysteresis, TimeWindow
 from childsafe.alerts.observation import observation, image_observation
-from childsafe.alerts.hazards import assess_hazard, detector_hazard, strong_detector_category
+from childsafe.alerts.hazards import assess_hazard, detector_hazard, food_category, strong_detector_category
 from childsafe.vision.smoothing import EMA, NoFilter, make_filter
 
 NORMAL, CAUTION, DANGER = 0, 1, 2
 LEVEL_NAMES = {NORMAL: "normal", CAUTION: "caution", DANGER: "danger"}
+# CAUTION reasons that come from a held object at the mouth; only these can be renamed to eating.
+MOUTH_CAUTION_REASONS = {'unsafe object near mouth', 'uncertain object near mouth', 'none object near mouth',
+                         'object near mouth; category does not establish safety', 'safe object at mouth for long',
+                         'possible held object near mouth; localization uncertain',
+                         'caution held: object was just at the mouth'}
 
 
 @dataclass
@@ -343,6 +348,13 @@ class AlertProcessor:
             level, reason = CAUTION, 'possible knife or scissors in hand'
         elif fork_in_hand and level < CAUTION:
             level, reason = CAUTION, f'{fork_label or "fork"} held in hand'
+        # Food at the mouth (food.*) stays CAUTION on screen, since food is a common choking cause,
+        # but is named as eating so the page and phones can treat a meal differently. DANGER and the
+        # knife/scissors/fork-in-hand reasons are never renamed.
+        food = food_category(f, obj_class, class_conf, status, self.cfg) if modern and self.c.object_gate else ''
+        eating = bool(food and level == CAUTION and reason in MOUTH_CAUTION_REASONS and detected_hazard is None)
+        if eating:
+            reason = 'food near mouth'
         end_reason = ''
         if self.event_active and not (held or caution_held):
             if not f.get('source_ok', True):
@@ -389,4 +401,5 @@ class AlertProcessor:
                 'hazard_source':hazard_source,
                 'hazard_policy_version':hazard.policy_version if modern else 'legacy-dataset-v1',
                 'last_evidence_t': self.last_evidence_t, 'held': held or caution_held, 'end_reason': end_reason,
+                'food': food, 'eating': eating,
                 'green': level == NORMAL and quality == 'observable'}

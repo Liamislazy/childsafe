@@ -39,6 +39,7 @@
   .btn { border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600;
          background: var(--accent); color: #fff; }
   .btn.ghost { background: var(--chip); color: var(--text); }
+  a.btn { text-decoration: none; display: inline-block; }
   .stats { color: var(--muted); font-size: 12px; margin-left: auto; }
   .models { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-content: start; }
   @media (max-width: 520px) { .models { grid-template-columns: 1fr; } }
@@ -61,6 +62,25 @@
   .seen { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
   .seen img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); }
   .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #runtimeStatus h3 { margin: 0; font-size: 18px; }
+  #runtimeStatus p { margin: 6px 0 0; }
+  .model .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .model .head h3 { margin: 0; }
+  .model .level { font-size: 14px; padding: 6px 10px; }
+  .chip { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .chip.child { color: var(--text); font-weight: 600; }
+  .action { margin: 8px 0 0; font-size: 13px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0; font-size: 13px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; }
+  details.more { margin-top: 10px; }
+  details.more summary, details.tools summary, #productScope summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  details.more p { margin: 6px 0 0; }
+  details.tools { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .legend i.box { border-radius: 2px; border: 1.5px dashed var(--muted); width: 11px; height: 9px; }
+  .inline { flex-direction: row !important; align-items: center; gap: 6px !important; }
   .hidden { display: none; }
   .err { color: var(--danger); font-size: 13px; margin-top: 8px; }
   dialog#phoneDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
@@ -97,41 +117,52 @@
   <details class="card" id="productScope">
     <summary>Phạm vi hỗ trợ và cách đọc cảnh báo</summary>
     <p id="scopePurpose" class="note">Hỗ trợ người chăm sóc chú ý khi vật cầm tay tiến sát vùng miệng trên ảnh.</p>
+    <p class="note">Theo dõi từng người, tay, miệng và vùng vật. Tay gần mặt đơn thuần không tạo cảnh báo; vật nghi ngờ gần miệng cần xuất hiện qua thời gian. Bút/đũa/đồng xu chưa có detector riêng; nhãn vật có thể sai. Chỉ thử với đạo cụ an toàn.</p>
     <p id="scopeObjects" class="note"></p>
     <p class="note">Không xác nhận tiếp xúc, nuốt hay nghẹn. Quay lưng hoặc che miệng có thể làm bỏ sót. Nguyên mẫu chưa được kiểm chứng để sử dụng thực tế.</p>
     <p id="activeDetector" class="note"></p>
   </details>
-  <p class="note">Theo dõi từng người, tay, miệng và vùng vật. Tay gần mặt đơn thuần không tạo cảnh báo; vật nghi ngờ gần miệng cần xuất hiện qua thời gian. Bút/đũa/đồng xu chưa có detector riêng; nhãn vật có thể sai. Chỉ thử với đạo cụ an toàn.</p>
   <section id="live" class="grid">
     <div class="card">
       <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
       <div class="controls">
         <button id="startBtn" class="btn">Bật camera</button>
         <button id="resetBtn" class="btn ghost">Đặt lại cảnh báo</button>
-        <a class="btn ghost" href="/api/session.csv" download="camera_session.csv">Tải số liệu phiên</a>
-        <button id="snapshotBtn" class="btn ghost" disabled>Tải ảnh kiểm tra</button>
-        <span id="snapshotStatus" class="note"></span>
-        <label><input id="sound" type="checkbox" checked> Âm báo khi cần chú ý</label>
-        <button id="testSound" class="btn ghost">Thử âm báo</button>
-        <label>Thử giảm chất lượng ảnh
-          <select id="kind"><option value="">Không</option></select></label>
-        <label>Mức độ <span id="sevVal">0</span>
-          <input id="sev" type="range" min="0" max="5" value="0"></label>
+        <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
       <div id="liveErr" class="err"></div>
-      <div class="controls">
-        <label>Tình huống do người quan sát ghi nhãn
-          <select id="annotationLabel"><option value="non_event">Không có sự kiện nguy cơ</option>
-          <option value="unsafe_mouthing">Đạo cụ nguy hiểm tiến sát vùng miệng</option>
-          <option value="uncertain">Chưa rõ</option></select></label>
-        <button id="annotationStart" class="btn ghost">Đánh dấu bắt đầu</button>
-        <button id="annotationEnd" class="btn ghost">Đánh dấu kết thúc</button>
-        <a class="btn ghost" href="/api/annotations.csv" download="annotations.csv">Tải nhãn độc lập</a>
-        <a class="btn ghost" href="/api/session.json" download="session.json">Tải thông tin phiên</a>
-        <span id="annotationStatus" class="note"></span>
+      <div class="legend">
+        <span><i class="box"></i>người</span><span><i style="background:#4fd1ff"></i>tay</span>
+        <span><i style="background:#ff4fd8"></i>miệng</span><span><i style="background:#f0a92b"></i>vật</span>
       </div>
-      <div class="note">Khung người có ID; điểm xanh là tay, hồng là miệng; đường vàng là mask vật. Không thấy tay/miệng/vật sẽ được nêu ở bảng trạng thái. Khoảng cách là tỷ lệ trên ảnh, không phải centimet. Số liệu tọa độ/trạng thái giữ trong RAM; tải xuống trước khi Reset hoặc bật phiên camera mới.</div>
+      <details class="tools">
+        <summary>Công cụ thử nghiệm</summary>
+        <div class="controls">
+          <button id="testSound" class="btn ghost">Thử âm báo</button>
+          <button id="snapshotBtn" class="btn ghost" disabled>Tải ảnh kiểm tra</button>
+          <a class="btn ghost" href="/api/session.csv" download="camera_session.csv">Tải số liệu phiên</a>
+          <a class="btn ghost" href="/api/session.json" download="session.json">Tải thông tin phiên</a>
+          <span id="snapshotStatus" class="note"></span>
+        </div>
+        <div class="controls">
+          <label>Thử giảm chất lượng ảnh
+            <select id="kind"><option value="">Không</option></select></label>
+          <label>Mức độ <span id="sevVal">0</span>
+            <input id="sev" type="range" min="0" max="5" value="0"></label>
+        </div>
+        <div class="controls">
+          <label>Tình huống do người quan sát ghi nhãn
+            <select id="annotationLabel"><option value="non_event">Không có sự kiện nguy cơ</option>
+            <option value="unsafe_mouthing">Đạo cụ nguy hiểm tiến sát vùng miệng</option>
+            <option value="uncertain">Chưa rõ</option></select></label>
+          <button id="annotationStart" class="btn ghost">Đánh dấu bắt đầu</button>
+          <button id="annotationEnd" class="btn ghost">Đánh dấu kết thúc</button>
+          <a class="btn ghost" href="/api/annotations.csv" download="annotations.csv">Tải nhãn độc lập</a>
+          <span id="annotationStatus" class="note"></span>
+        </div>
+        <p class="note">Khoảng cách là tỷ lệ trên ảnh, không phải centimet. Số liệu phiên chỉ nằm trong RAM: tải xuống trước khi đặt lại hoặc bật phiên camera mới.</p>
+      </details>
     </div>
     <div><div id="runtimeStatus" class="card" role="status" aria-live="polite">Camera chưa bật</div><div class="models" id="liveModels"></div></div>
   </section>
@@ -357,6 +388,7 @@ async function downloadSnapshot() {
 // export still use the per-frame values.
 const LABEL_WINDOW_MS = 1500, LABEL_SWITCH_SHARE = .6;
 let labelTracks = [];
+const openDetails = {};   // which collapsed sections the user opened (cards are rebuilt every frame)
 const boxIou = (p, q) => { const w = Math.min(p[2],q[2])-Math.max(p[0],q[0]), h = Math.min(p[3],q[3])-Math.max(p[1],q[1]);
   if (w <= 0 || h <= 0) return 0; const area = r => (r[2]-r[0])*(r[3]-r[1]); return w*h/(area(p)+area(q)-w*h); };
 function stableLabel(key, label, now, used, box = null) {
@@ -397,11 +429,18 @@ function renderRuntime(res) {
   const heading = document.createElement('h3');
   heading.textContent = (allInconclusive ? 'Mức: KHÔNG KẾT LUẬN' : `Mức: ${names[res.level]}`);
   heading.style.color = res.level === 0 && !res.green ? '#64748b' : colors[res.level]; status.append(heading);
-  if (res.caregiver_action) { const action=document.createElement('p'); action.textContent=res.caregiver_action; status.append(action); }
-  if (!res.green) { const q = document.createElement('p'); q.className = 'note'; q.textContent = 'Quan sát hạn chế: kết quả có thể bỏ sót (xem lý do bên dưới).'; status.append(q); }
-  const summary = document.createElement('p');
-  summary.textContent = `Người: ${res.people.length} · Vật: ${res.objects.length} · Detector: ${res.detector_ok ? 'sẵn sàng' : 'lỗi'} · Classifier: ${res.classifier_ok ? 'sẵn sàng' : 'lỗi'}`; status.append(summary);
-  for (const message of [...res.limitations, res.reason].filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; status.append(p); }
+  const line = (text, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; return p; };
+  if (res.caregiver_action) status.append(line(res.caregiver_action));
+  if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
+  const broken = [!res.detector_ok && 'bộ định vị lỗi', !res.classifier_ok && 'bộ phân loại lỗi'].filter(Boolean);
+  status.append(line([`${res.people.length} người`, `${res.objects.length} vật`, ...broken].join(' · '), 'note'));
+  const limits = [...(res.green ? [] : ['Quan sát hạn chế: kết quả có thể bỏ sót.']), ...res.limitations];
+  if (limits.length) {
+    const more = document.createElement('details'); more.className = 'more';
+    const summary = document.createElement('summary'); summary.textContent = `Giới hạn hiện tại (${limits.length})`;
+    more.append(summary, ...limits.map(m => line(m, 'note'))); status.append(more);
+    more.open = !!openDetails.limits; more.addEventListener('toggle', () => { openDetails.limits = more.open; });
+  }
   $('liveModels').replaceChildren();
   const now = performance.now(), used = new Set();
   for (const person of res.people) {
@@ -412,19 +451,38 @@ function renderRuntime(res) {
     const [className, classStatus] = stableLabel('class'+person.track_id,
       (person.class || 'chưa có')+'|'+person.status, now, used).split('|');
     const card=document.createElement('div'); card.className='card model';
-    const title=document.createElement('h3'); title.textContent=`Người #${person.id} · ${person.age_name || 'chưa rõ tuổi'}`; card.append(title);
+    const ag = info?.age_group || {};
+    const head=document.createElement('div'); head.className='head';
+    const title=document.createElement('h3'); title.textContent=`Người ${person.id}`;
+    const chip=document.createElement('span'); chip.className='chip'+(person.age_group === 'child' ? ' child' : '');
+    chip.textContent = ag.enabled === false ? 'Không lọc theo tuổi'
+      : {child:'Trẻ em', adult: person.ignored_adult ? 'Người lớn · không báo' : 'Người lớn'}[person.age_group] || 'Chưa rõ tuổi';
+    head.append(title, chip); card.append(head);
     const unseen = inconclusive(person);
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
     level.textContent=unseen ? 'KHÔNG KẾT LUẬN · camera không nhìn rõ'
                              : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
     if (person.level===0 && !person.green) { level.style.color='#cbd5e1'; level.style.background='#334155'; }
     card.append(level);
-    const ag = info?.age_group || {};
+    // The overall panel already says what to do; the card says why this person is at this level.
+    const why = person.reason || (person.caregiver_action !== res.caregiver_action ? person.caregiver_action : '');
+    if (why) { const a=document.createElement('p'); a.className='action'; a.textContent=why; card.append(a); }
+    const near = person.d == null ? 'chưa đo được'
+      : person.near ? `có · ${person.dwell.toFixed(1)} s` : `không (${person.d.toFixed(2)})`;
+    const facts = document.createElement('dl'); facts.className = 'facts';
+    // Food or not is decided by the server (food.*); smoothed like the other labels.
+    const kind = stableLabel('food'+person.track_id,
+      !person.object_localized ? '' : person.food ? `đồ ăn (${person.food})` : 'đồ vật khác', now, used);
+    for (const [k, v] of [['Vật trong tay', objectName + (kind ? ` · ${kind}` : '')], ['Gần miệng', near],
+                          ['Nhìn thấy', `miệng ${person.mouth_visible ? 'rõ' : 'chưa rõ'} · ${person.hands.length} tay`]]) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; facts.append(dt, dd);
+    }
+    card.append(facts);
     const ageLine = `Tuổi: ${person.age_name || 'chưa rõ tuổi'}${ag.enabled === false ? ' (bộ lọc người lớn đang tắt)' : person.ignored_adult ? ' · không phát cảnh báo' : ''}`
       + ` · Mặt/thân: ${person.face_body_ratio == null ? 'khung này không đo được' : person.face_body_ratio.toFixed(3)}`
-      + ` · Trung vị ${person.face_body_median == null ? '—' : person.face_body_median.toFixed(3)} qua ${person.age_samples}/${ag.min_samples ?? 10} khung`
+      + ` · Trung vị ${person.face_body_median == null ? '—' : person.face_body_median.toFixed(3)} qua ${person.age_samples ?? 0}/${ag.min_samples ?? 10} khung`
       + ` (người lớn ≤ ${ag.adult_max_face_ratio ?? .10}, trẻ em ≥ ${ag.child_min_face_ratio ?? .13})`;
-    const messages = [person.caregiver_action, ageLine, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
+    const messages = [...person.reasons, ageLine, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
       `Chất lượng ảnh: ${{observable:'đủ rõ theo ngưỡng hiện tại',degraded:'hạn chế',unobservable:'không quan sát được'}[person.image_observation] || 'chưa rõ'} · Hiệu chuẩn: ${person.validation_status === 'validated' ? 'đã khai báo' : 'chưa kiểm chứng'} · Phạm vi vật: ${person.object_scope === 'complete' ? 'theo cấu hình' : 'hạn chế'}`,
       `Vật định vị: ${objectName}${yoloGuess && yoloGuess !== objectName ? ` (YOLO đoán: ${yoloGuess})` : ''} · Mask: ${person.mask_reliable ? (person.mask_temporally_stable ? 'ổn định theo gate hiện tại' : 'đang chờ ổn định') : 'chưa đủ'}`,
       `Vị trí nghi ngờ lấy từ: ${{mask:'vùng mask',box:'hộp vật — chỉ cảnh giác'}[person.candidate_localization] || 'chưa đo được'}${person.hand_roi_attempted ? ' · Tìm tay vùng nhỏ: '+(person.hand_roi_error ? 'gặp lỗi' : person.hand_roi_found+' tay') : ''}`,
@@ -432,9 +490,15 @@ function renderRuntime(res) {
       `Nguồn đánh giá loại nguy cơ: ${{detector:'detector độc lập với classifier',classifier:'classifier',conflict:'hai model khác nhau — chỉ cảnh giác',none:'chưa đủ'}[person.hazard_source] || 'chưa đủ'} · Điểm detector: ${person.object_confidence == null ? '—' : person.object_confidence.toFixed(2)} (không phải xác suất nguy hiểm)`,
       `Nguy cơ theo tình huống: ${{known_hazard:'vật thuộc phạm vi cảnh báo đã định nghĩa',context_unknown:'chưa xác định nguy cơ từ loại vật này',unclassified:'chưa đủ thông tin phân loại'}[person.hazard_status] || 'chưa xác định'}`,
       `Tay→miệng: ${person.d_hand == null ? '—' : person.d_hand.toFixed(2)} · Vật→miệng: ${person.d_object == null ? (person.object ? '—' : 'chưa thấy vật') : person.d_object.toFixed(2)} (gần khi < ${(info?.thresholds?.d_enter ?? .35)})`,
-      `Khoảng cách dùng cho cảnh báo: ${{object:'vật',hand:'tay (legacy)',none:'chưa có bằng chứng vị trí vật'}[person.d_source] || 'chưa rõ'} (${person.d == null ? 'chưa đo được' : person.d.toFixed(2)}) · Gần: ${person.near ? 'có' : 'không'} · Dwell: ${person.dwell.toFixed(1)}s`,
-      person.reason, ...person.reasons];
-    for (const message of messages.filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; card.append(p); }
+      `Khoảng cách dùng cho cảnh báo: ${{object:'vật',hand:'tay (legacy)',none:'chưa có bằng chứng vị trí vật'}[person.d_source] || 'chưa rõ'} (${person.d == null ? 'chưa đo được' : person.d.toFixed(2)}) · Gần: ${person.near ? 'có' : 'không'} · Dwell: ${person.dwell.toFixed(1)}s`];
+    const more = document.createElement('details'); more.className = 'more';
+    const summary = document.createElement('summary'); summary.textContent = 'Chi tiết kỹ thuật';
+    more.append(summary);
+    for (const message of messages.filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; more.append(p); }
+    // Re-render happens every frame: keep a section open once the user opened it.
+    const key = 'more'+person.track_id; more.open = !!openDetails[key];
+    more.addEventListener('toggle', () => { openDetails[key] = more.open; });
+    card.append(more);
     $('liveModels').append(card);
   }
 }
