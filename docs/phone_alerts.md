@@ -19,6 +19,29 @@ HyperOS và One UI).
 laptop (camera + AI) --chữ, có mã bí mật--> Render: services/notify --Web Push--> Chrome Android
 ```
 
+## Cách nhanh cho buổi demo
+
+Khi dịch vụ Render đã có (bước 1–2 bên dưới), chỉ cần làm **một lần** trên laptop demo:
+
+```powershell
+$env:CHILDSAFE_NOTIFY_TOKEN = "<ALERT_TOKEN>"
+.venv\Scripts\python scripts\web_demo.py --notify-url https://<tên>.onrender.com --remember-phone
+```
+
+Lệnh này lưu URL và token vào `outputs/phone_alerts/settings.json` (git-ignored, không chia sẻ
+file này). Bấm Ctrl-C để tắt. Mở trang, bấm **Điện thoại**, quét QR bằng điện thoại một lần.
+
+Từ đó, mỗi buổi demo:
+
+1. Bấm đúp `demo.cmd` ở gốc repo. Trang demo tự mở khi model nạp xong (tối đa khoảng 1 phút),
+   bộ lọc người lớn tắt sẵn để người lớn đóng vai trẻ, cảnh báo tự gửi tới điện thoại đã ghép.
+2. Bấm **Bật camera**. Xong buổi demo, bấm đúp `demo-stop.cmd`.
+
+Điện thoại không cần làm gì thêm: danh sách điện thoại đã ghép được laptop giữ bản sao và gửi lại
+nếu dịch vụ khởi động lại. Nếu dịch vụ Render đang ngủ, laptop đánh thức nó khi demo bắt đầu; cảnh
+báo đầu tiên có thể chậm khoảng 30–60 s (số liệu chưa đối chiếu với tài liệu chính thức của Render).
+Chạy `web_demo.py --no-phone` để tắt gửi điện thoại một lần mà không xóa cấu hình đã lưu.
+
 ## 1. Tạo khóa và mã (một lần)
 
 ```powershell

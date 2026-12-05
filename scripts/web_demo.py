@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 import uvicorn
 
 from childsafe.config import ROOT, FULL_DATASET_CHECKPOINT, MOBILENET_CHECKPOINT, load_config
-from childsafe.notify import PhoneNotifier
+from childsafe.notify import PhoneNotifier, load_settings, save_settings
 from childsafe.web.app import RuntimeDemo, create_app
 from childsafe.runtime import configure_runtime
 
@@ -50,7 +50,12 @@ def main():
     ap.add_argument("--no-age-filter", action="store_true",
                     help="alert for everyone, adults included (demos and tests where an adult acts out a child)")
     ap.add_argument("--notify-url", default=os.environ.get("CHILDSAFE_NOTIFY_URL", ""),
-                    help="phone-alert service URL (docs/phone_alerts.md); token from CHILDSAFE_NOTIFY_TOKEN")
+                    help="phone-alert service URL (docs/phone_alerts.md); token from CHILDSAFE_NOTIFY_TOKEN. "
+                         "Without it, the URL and token saved by --remember-phone are used")
+    ap.add_argument("--remember-phone", action="store_true",
+                    help="save --notify-url and CHILDSAFE_NOTIFY_TOKEN on this machine (git-ignored outputs/) "
+                         "so later runs send phone alerts with no flag or variable")
+    ap.add_argument("--no-phone", action="store_true", help="do not send phone alerts this run")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
     if not models:
@@ -77,12 +82,19 @@ def main():
     if args.accurate:
         cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
     demo = RuntimeDemo(cfg, models)
-    if args.notify_url:
-        token = os.environ.get("CHILDSAFE_NOTIFY_TOKEN", "")
-        if not token:
-            raise SystemExit("Set CHILDSAFE_NOTIFY_TOKEN to the service's ALERT_TOKEN (docs/phone_alerts.md).")
-        demo.notifier = PhoneNotifier(args.notify_url, token)
-        print(f"phone alerts: {args.notify_url}")
+    url, token = args.notify_url, os.environ.get("CHILDSAFE_NOTIFY_TOKEN", "")
+    if url and not token:
+        raise SystemExit("Set CHILDSAFE_NOTIFY_TOKEN to the service's ALERT_TOKEN (docs/phone_alerts.md).")
+    if args.remember_phone:
+        if not url:
+            raise SystemExit("--remember-phone needs --notify-url and CHILDSAFE_NOTIFY_TOKEN once.")
+        save_settings(url, token)
+        print("phone alert settings saved on this machine; next time just run the demo")
+    if not url:
+        url, token = load_settings()      # saved earlier with --remember-phone
+    if url and not args.no_phone:
+        demo.notifier = PhoneNotifier(url, token)
+        print(f"phone alerts: {url}")
     print(f"open http://127.0.0.1:{args.port}")
     try:
         uvicorn.run(create_app(demo), host="127.0.0.1", port=args.port, log_level="warning")

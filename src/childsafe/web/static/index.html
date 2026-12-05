@@ -1,24 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChildSafe Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Offline (e.g. at a fair) the page falls back to Windows' Bahnschrift and Segoe UI. -->
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Be+Vietnam+Pro:wght@400;600&display=swap&subset=vietnamese" rel="stylesheet">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
-    --normal: #1f9d55; --caution: #d98a00; --danger: #d33a2c; --accent: #3b6fd8; --chip: #eef1f6;
+    /* Household warning-sign look, shared with the phone page: paper, ink, flat signal colours. */
+    --bg: #f4f1ea; --panel: #fbf9f4; --text: #1e1f1c; --muted: #5f5b53; --line: #d9d3c7;
+    --normal: #2f7d4f; --caution: #e3a21a; --danger: #c62828; --idle: #6e6a62; --accent: #1e1f1c; --chip: #ebe6db;
+    --on-accent: #f4f1ea;
+    --sign: "Barlow Semi Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+    --body: "Be Vietnam Pro", "Segoe UI", Roboto, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #12151b; --panel: #1b2029; --text: #e7eaf0; --muted: #98a2b3; --line: #2b3240;
-            --normal: #34c374; --caution: #f0a92b; --danger: #ef5b4c; --accent: #6d97f0; --chip: #252c38; }
+    :root { --bg: #191a17; --panel: #21221e; --text: #ede8dc; --muted: #a39e92; --line: #36372f;
+            --normal: #3a9563; --idle: #8a857a; --accent: #ede8dc; --chip: #2c2d28; --on-accent: #191a17; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+         font: 14px/1.5 var(--body); }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 16px;
            align-items: center; flex-wrap: wrap; background: var(--panel); }
-  header h1 { font-size: 17px; margin: 0; }
+  header h1 { font: 700 22px/1 var(--sign); letter-spacing: .03em; text-transform: uppercase; margin: 0; }
   .privacy { color: var(--muted); font-size: 12px; }
   .tabs { margin-left: auto; display: flex; gap: 4px; }
   .tabs button { border: 1px solid var(--line); background: var(--panel); color: var(--text);
@@ -27,8 +34,8 @@
   main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
   .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
   @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .stage { position: relative; width: 100%; background: #000; border-radius: 10px; overflow: hidden;
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px; }
+  .stage { position: relative; width: 100%; background: #000; border-radius: 2px; overflow: hidden;
            aspect-ratio: 4 / 3; }
   .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { transform: scaleX(-1); }
@@ -36,20 +43,24 @@
   .controls label { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
   select, input[type=range] { accent-color: var(--accent); }
   select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
-  .btn { border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600;
-         background: var(--accent); color: #fff; }
-  .btn.ghost { background: var(--chip); color: var(--text); }
+  .btn { border: 2px solid var(--accent); border-radius: 4px; padding: 7px 14px; cursor: pointer;
+         font: 700 15px/1.2 var(--sign); letter-spacing: .04em; text-transform: uppercase;
+         background: var(--accent); color: var(--on-accent); }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--caution); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: default; }
   a.btn { text-decoration: none; display: inline-block; }
   .stats { color: var(--muted); font-size: 12px; margin-left: auto; }
   .models { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-content: start; }
   @media (max-width: 520px) { .models { grid-template-columns: 1fr; } }
   .model h3 { margin: 0 0 2px; font-size: 14px; }
   .model .sub { color: var(--muted); font-size: 11px; margin-bottom: 8px; word-break: break-all; }
-  .level { border-radius: 8px; padding: 10px; color: #fff; font-weight: 700; font-size: 18px;
-           text-align: center; letter-spacing: .04em; background: var(--muted); }
+  .level { border-radius: 2px; padding: 8px 10px; color: #fff; font: 700 18px/1.2 var(--sign);
+           text-align: left; letter-spacing: .05em; text-transform: uppercase; background: var(--idle); }
   .level.normal { background: var(--normal); } .level.caution { background: var(--caution); }
   .level.danger { background: var(--danger); }
-  .level.limited { background: #6b7280; }
+  .level.caution { color: #1e1f1c; }
+  .level.limited, .level.muted { background: var(--idle); }
   .reason { min-height: 1.4em; color: var(--muted); font-size: 12px; text-align: center; margin: 4px 0 8px; }
   .bar { height: 10px; background: var(--chip); border-radius: 6px; overflow: hidden; margin: 4px 0 2px; }
   .bar > div { height: 100%; width: 0; background: var(--danger); transition: width .15s; }
@@ -62,11 +73,17 @@
   .seen { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
   .seen img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); }
   .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
-  #runtimeStatus h3 { margin: 0; font-size: 18px; }
+  #runtimeStatus h3 { margin: -14px -14px 10px; padding: 12px 14px; font: 700 22px/1.15 var(--sign);
+                      letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--idle); }
+  #runtimeStatus h3.normal { background: var(--normal); } #runtimeStatus h3.danger { background: var(--danger); }
+  #runtimeStatus h3.caution { background: var(--caution); color: #1e1f1c; }
+  .model .head h3 { font: 700 16px/1.2 var(--sign); letter-spacing: .03em; text-transform: uppercase; }
+  .chip { font-family: var(--body); }
+  .facts dd { font-weight: 600; }
   #runtimeStatus p { margin: 6px 0 0; }
   .model .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
   .model .head h3 { margin: 0; }
-  .model .level { font-size: 14px; padding: 6px 10px; }
+  .model .level { font-size: 15px; padding: 5px 10px; }
   .chip { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--chip); color: var(--muted); white-space: nowrap; }
   .chip.child { color: var(--text); font-weight: 600; }
   .action { margin: 8px 0 0; font-size: 13px; }
@@ -418,7 +435,6 @@ const heldName = (classifierName, yoloLabel) =>
 
 function renderRuntime(res) {
   const names = ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
-  const colors = ['#34c374', '#f0a92b', '#ef5b4c'];
   const status = $('runtimeStatus');
   status.replaceChildren();
   // Always show the danger level; observation quality is a separate note (it is never "complete"
@@ -427,8 +443,9 @@ function renderRuntime(res) {
   const inconclusive = p => p.level === 0 && p.image_observation === 'unobservable';
   const allInconclusive = res.level === 0 && res.people.length > 0 && res.people.every(inconclusive);
   const heading = document.createElement('h3');
-  heading.textContent = (allInconclusive ? 'Mức: KHÔNG KẾT LUẬN' : `Mức: ${names[res.level]}`);
-  heading.style.color = res.level === 0 && !res.green ? '#64748b' : colors[res.level]; status.append(heading);
+  heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : names[res.level];
+  heading.className = allInconclusive || (res.level === 0 && !res.green) ? 'limited' : ['normal', 'caution', 'danger'][res.level];
+  status.append(heading);
   const line = (text, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; return p; };
   if (res.caregiver_action) status.append(line(res.caregiver_action));
   if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
@@ -462,7 +479,7 @@ function renderRuntime(res) {
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
     level.textContent=unseen ? 'KHÔNG KẾT LUẬN · camera không nhìn rõ'
                              : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
-    if (person.level===0 && !person.green) { level.style.color='#cbd5e1'; level.style.background='#334155'; }
+    if (person.level===0 && !person.green) level.classList.add('muted');
     card.append(level);
     // The overall panel already says what to do; the card says why this person is at this level.
     const why = person.reason || (person.caregiver_action !== res.caregiver_action ? person.caregiver_action : '');
@@ -520,7 +537,7 @@ function draw(res) {
   const P = ([x, y]) => [ox + x * s, oy + y * s];
   const worst = res.level;
   const css = LEVEL_COLOR();
-  const col = worst===0 && !res.green ? '#9aa8ba' : css.getPropertyValue(["--normal", "--caution", "--danger"][worst]).trim();
+  const col = css.getPropertyValue(worst===0 && !res.green ? '--idle' : ["--normal", "--caution", "--danger"][worst]).trim();
   ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.strokeRect(2, 2, st.width - 4, st.height - 4);
   for (const person of res.people) {
   if (person.box) { const [a, b] = [P([person.box[0], person.box[1]]), P([person.box[2], person.box[3]])];

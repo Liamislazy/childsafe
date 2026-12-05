@@ -18,6 +18,27 @@ from pathlib import Path
 from childsafe.config import ROOT
 
 STORE = ROOT / 'outputs' / 'phone_alerts' / 'subscriptions.json'   # outputs/ is git-ignored
+# Service URL and ALERT_TOKEN remembered on this machine (web_demo.py --remember-phone), so later
+# runs need no environment variable or flag. Git-ignored; holds a secret, never print it.
+SETTINGS = ROOT / 'outputs' / 'phone_alerts' / 'settings.json'
+
+
+def load_settings(path: Path = SETTINGS) -> tuple[str, str]:
+    """(url, token) remembered on this machine, or ('', '') when none or unreadable."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+        return str(data.get('url', '')), str(data.get('token', ''))
+    except (OSError, ValueError, AttributeError):
+        return '', ''
+
+
+def save_settings(url: str, token: str, path: Path = SETTINGS) -> Path:
+    if not url.startswith('https://') or not token:
+        raise ValueError('need an https service URL and a token')
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({'url': url.rstrip('/'), 'token': token}), encoding='utf-8')
+    return path
 
 
 def _describe(error: Exception) -> str:

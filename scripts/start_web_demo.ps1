@@ -1,4 +1,9 @@
-param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter)
+# -Demo: presentation mode. Adults act out the child (age filter off) and the page opens in the
+# default browser once the server answers. Phone alerts come from the settings saved once with
+# web_demo.py --remember-phone (docs/phone_alerts.md); nothing to set per run.
+param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter,
+      [switch]$Demo)
+if ($Demo) { $NoAgeFilter = $true }
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $pythonPath = Join-Path $projectRoot '.venv\Scripts\python.exe'
@@ -23,3 +28,16 @@ if ($ObjectModel) {
 $process = Start-Process -FilePath $pythonPath -ArgumentList $demoArgs -WorkingDirectory $projectRoot -WindowStyle Hidden -RedirectStandardOutput (Join-Path $logRoot 'stdout.log') -RedirectStandardError (Join-Path $logRoot 'stderr.log') -PassThru
 $process.Id | Set-Content -LiteralPath $pidPath
 Write-Output "Starting ChildSafe at http://127.0.0.1:$Port (process $($process.Id)); startup logs: $logRoot"
+if ($Demo) {
+    # Models take up to a minute to load; open the page only when the server answers.
+    $deadline = (Get-Date).AddSeconds(180)
+    while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
+        if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
+            Start-Process "http://127.0.0.1:$Port"
+            Write-Output 'Opened the demo page. Phone: press "Dien thoai" on the page once to pair (see docs/phone_alerts.md).'
+            break
+        }
+        Start-Sleep -Seconds 2
+    }
+    if ($process.HasExited) { throw "The demo stopped while starting; see $logRoot\stderr.log" }
+}

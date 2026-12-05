@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from browser_client import CameraClient as TestClient
 
-from childsafe.notify import PhoneNotifier
+from childsafe.notify import PhoneNotifier, load_settings, save_settings
 from childsafe.web.app import create_app
 from test_web_runtime import image, runtime
 
@@ -153,3 +153,15 @@ def test_web_demo_alerts_on_each_rise_without_images(monkeypatch):
     levels = [a[0] for a in sent]
     assert levels and levels[-1] == 2 and levels == sorted(set(levels))   # one alert per rise, no repeats
     assert 'NGUY HIỂM' in sent[-1][1] and all(isinstance(a[2], str) for a in sent)
+
+
+def test_phone_settings_are_remembered_once_and_bad_values_refused(tmp_path):
+    path = tmp_path / 'settings.json'
+    assert load_settings(path) == ('', '')                       # nothing saved yet
+    save_settings('https://alerts.example/', 'secret', path)
+    assert load_settings(path) == ('https://alerts.example', 'secret')
+    path.write_text('not json', encoding='utf-8')
+    assert load_settings(path) == ('', '')                       # unreadable: no phone alerts, no crash
+    for url, token in (('http://alerts.example', 'secret'), ('https://alerts.example', '')):
+        with pytest.raises(ValueError):
+            save_settings(url, token, path)
