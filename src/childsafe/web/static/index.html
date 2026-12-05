@@ -104,6 +104,12 @@
   dialog#phoneDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
                        padding: 20px; max-width: 380px; width: calc(100% - 32px); }
   dialog#phoneDialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog#termsDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+                       padding: 20px; max-width: 460px; width: calc(100% - 32px); }
+  dialog#termsDialog::backdrop { background: rgba(0,0,0,.45); }
+  #termsDialog ul { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+  .privacy a, #termsDialog a { color: inherit; text-decoration: underline; }
+  #termsDialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
   #phoneQr { display: block; width: 240px; height: 240px; margin: 12px auto; background: #fff; border-radius: 8px; }
   #phoneDialog ol { padding-left: 20px; margin: 8px 0; font-size: 14px; }
   #phoneState { font-weight: 600; margin: 8px 0; } #phoneState.ok { color: var(--normal); } #phoneState.bad { color: var(--danger); }
@@ -128,7 +134,8 @@
   <h1>ChildSafe — thử cảnh báo camera</h1>
   <a class="btn ghost" href="/play-area">Chuẩn bị góc chơi</a>
   <button id="phoneBtn" class="btn ghost" type="button">Điện thoại<span class="dot"></span></button>
-  <span class="privacy">Xử lý trên máy này; không ghi video. Chỉ tải ảnh kiểm tra khi bạn bấm.</span>
+  <span class="privacy">Xử lý trên máy này; không ghi video. Chỉ tải ảnh kiểm tra khi bạn bấm.
+    <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a></span>
 </header>
 
 <main>
@@ -195,6 +202,23 @@
   <label class="note"><input id="simPhone" type="checkbox" checked> Gửi bản mô phỏng tới điện thoại (<kbd>Alt+P</kbd>)</label>
   <p id="simStatus" class="note" role="status"></p>
 </aside>
+
+<dialog id="termsDialog" aria-labelledby="termsTitle">
+  <h2 id="termsTitle" style="margin:0;font-size:18px">Trước khi bật camera</h2>
+  <ul>
+    <li>ChildSafe là nguyên mẫu nghiên cứu của học sinh, <b>không thay thế người lớn trông trẻ</b>; có thể bỏ sót hoặc báo nhầm.</li>
+    <li>Hình ảnh xử lý ngay trên máy này; <b>không ghi video, không gửi hình</b> đi đâu. Điện thoại chỉ nhận dòng chữ cảnh báo.</li>
+    <li>Chỉ quay người đã đồng ý; với trẻ em cần cha mẹ hoặc người giám hộ đồng ý.</li>
+    <li>Thử nghiệm chỉ dùng đạo cụ an toàn, không dùng dao, kéo thật.</li>
+  </ul>
+  <p class="note">Đọc đầy đủ tại <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a>.
+    Việc đồng ý chỉ lưu trong trình duyệt này.</p>
+  <label class="inline"><input id="termsAgree" type="checkbox"> Tôi đã đọc và đồng ý với điều khoản sử dụng</label>
+  <div class="actions">
+    <button id="termsCancel" class="btn ghost" type="button">Không đồng ý</button>
+    <button id="termsAccept" class="btn" type="button" disabled>Đồng ý và bật camera</button>
+  </div>
+</dialog>
 
 <dialog id="phoneDialog">
   <h2 style="margin:0;font-size:18px">Nhận cảnh báo trên điện thoại</h2>
@@ -279,9 +303,31 @@ async function loadInfo() {
 
 // ---------- live ----------
 const work = document.createElement("canvas");
+// Terms of use (/terms): the camera starts only after consent to the current version. Consent is
+// stored in this browser only; the terms page can withdraw it.
+const TERMS_KEY = 'childsafe_terms', TERMS_VERSION = '2026-12-06';
+let termsOk = false;    // also remembered for this page when the browser blocks localStorage
+const termsAccepted = () => { try { return termsOk || localStorage.getItem(TERMS_KEY) === TERMS_VERSION; } catch { return termsOk; } };
+function askTerms() {
+  $('termsAgree').checked = false; $('termsAccept').disabled = true;
+  $('termsDialog').showModal();
+}
+$('termsAgree').onchange = () => { $('termsAccept').disabled = !$('termsAgree').checked; };
+$('termsCancel').onclick = () => {
+  $('termsDialog').close();
+  $('liveErr').textContent = 'Cần đồng ý điều khoản sử dụng trước khi bật camera.';
+};
+$('termsAccept').onclick = () => {
+  termsOk = true;
+  try { localStorage.setItem(TERMS_KEY, TERMS_VERSION); } catch {}
+  $('termsDialog').close(); $('liveErr').textContent = '';
+  start();
+};
+
 async function start() {
   if (starting) { stop(); return; }
   if (running) { stop(); return; }
+  if (!termsAccepted()) { askTerms(); return; }
   starting = true;
   $('startBtn').textContent='Hủy bật camera';
   const generation = ++runToken;
@@ -718,7 +764,7 @@ setInterval(() => {
 }, 500);
 
 document.addEventListener('keydown', e => {
-  if (e.repeat || !info?.demo_scenes || $('phoneDialog').open) return;
+  if (e.repeat || !info?.demo_scenes || $('phoneDialog').open || $('termsDialog').open) return;
   if (e.key === 'Escape') { if (sim) { e.preventDefault(); setSim(null); } return; }
   // Alt + a top-row letter. e.code is the physical key, so a Vietnamese input method (Telex: w -> ư)
   // or the keyboard layout does not change which scene a key picks. preventDefault keeps the browser

@@ -432,6 +432,11 @@ def create_app(demo: Demo) -> FastAPI:
     def index():
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/terms")
+    def terms():
+        """Terms of use; the page asks for consent (stored in the browser only) before the camera starts."""
+        return FileResponse(STATIC / "terms.html")
+
     @app.get("/api/info")
     def info():
         return {"models": {n: Path(p).parent.name for n, p in demo.paths.items()}, "corruptions": KINDS,
