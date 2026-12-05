@@ -447,7 +447,7 @@ function renderRuntime(res) {
   const inconclusive = personInconclusive;
   const allInconclusive = frameInconclusive(res);
   const heading = document.createElement('h3');
-  heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : names[res.level];
+  heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : res.sim_label || names[res.level];
   heading.className = allInconclusive || (res.level === 0 && !res.green) ? 'limited' : ['normal', 'caution', 'danger'][res.level];
   status.append(heading);
   const line = (text, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; return p; };
@@ -486,7 +486,7 @@ function renderRuntime(res) {
     const unseen = inconclusive(person);
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
     level.textContent=unseen ? (person.face === false ? 'KHÔNG KẾT LUẬN · không thấy mặt' : 'KHÔNG KẾT LUẬN · camera không nhìn rõ')
-                             : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
+                             : (person.sim_label || names[person.level]) + (person.green ? '' : ' · quan sát hạn chế');
     if (person.level===0 && !person.green) level.classList.add('muted');
     card.append(level);
     // The overall panel already says what to do; the card says why this person is at this level.
@@ -588,7 +588,7 @@ function draw(res) {
 
 
 // ---------- simulated alerts for the demo (keyboard shortcuts) ----------
-// Real knives/scissors cannot be brought to school, so the presenter switches scenes with Alt+Q/W/E/R/T
+// Real knives/scissors cannot be brought to school, so the presenter switches scenes with Alt+Q/W/R/T
 // (Alt+Y or Esc turns it off). A scene replaces what the page shows, using the same reason and action
 // texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
 // reaches the alert processor, the session CSV or the real phone quiet times.
@@ -617,7 +617,8 @@ function simulated(res) {
   const nearMouth = scene.place === 'mouth', d = nearMouth ? .12 : .8;
   const person = Object.assign({}, real || {id: 1, track_id: 'mo-phong', box: [w*.3, h*.08, w*.7, h*.98], hands: [],
                                             mouth, hand_roi_attempted: false}, {
-    level: scene.level, level_name: scene.level_name, green: true, caregiver_action: scene.caregiver_action,
+    level: scene.level, level_name: scene.level_name, sim_label: scene.label, face: true, green: true,
+    caregiver_action: scene.caregiver_action,
     image_observation: 'observable', mouth_visible: true, validation_status: 'unvalidated', object_scope: 'limited',
     object_localized: true, object: scene.object || 'vật trong tay', yolo_label: scene.object,
     class: scene.object || '', status: scene.food ? 'safe' : scene.object ? 'unsafe' : 'uncertain',
@@ -631,7 +632,8 @@ function simulated(res) {
   const people = real ? base.people.map(p => p === real ? person : p) : [person];
   const objects = [...base.objects.filter(o => o !== nearest && boxIou(o.box, objectBox) < .3),
                    {label: scene.object || 'vật chưa rõ', confidence: null, box: objectBox, mask: nearest ? nearest.mask : []}];
-  return Object.assign({}, base, {simulated: true, people, objects, level: scene.level, level_name: scene.level_name,
+  return Object.assign({}, base, {simulated: true, sim_label: scene.label, people, objects, level: scene.level,
+    level_name: scene.level_name,
     green: true, observation: 'observable', reason: scene.reason, caregiver_action: scene.caregiver_action, notify: false,
     limitations: [...base.limitations.filter(m => !m.startsWith('Chưa phát hiện người'))]});
 }
@@ -640,7 +642,7 @@ function renderSim() { const res = simulated(null); draw(res); renderRuntime(res
 
 function renderSimKeys() {
   const rows = Object.values(info?.demo_scenes || {}).map(s =>
-    ['Alt+'+s.key, `${s.name} → ${s.level === 2 ? 'NGUY CƠ CAO' : 'CẦN CHÚ Ý'}`, s.key]);
+    ['Alt+'+s.key, `${s.name} → ${s.label || ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'][s.level]}`, s.key]);
   rows.push(['Alt+Y / Esc', 'Tắt mô phỏng, quay lại kết quả thật', ''], ['Alt+P', 'Bật/tắt gửi tới điện thoại', 'P'],
             ['Alt+H', 'Ẩn/hiện bảng này', 'H']);
   $('simKeys').replaceChildren(...rows.map(([key, text, k]) => {
@@ -659,7 +661,7 @@ async function simPhone(id) {
     $('simStatus').textContent = {
       queued: 'Đã chuyển bản mô phỏng đi gửi tới điện thoại (tiêu đề giống cảnh báo thật).',
       off: 'Chưa bật cảnh báo điện thoại (chạy kèm --notify-url); chỉ mô phỏng trên màn hình.',
-      food: 'Đồ ăn không gửi tới điện thoại (giống cảnh báo thật).',
+      safe: 'Cảnh an toàn: không gửi tới điện thoại.',
       throttled: `Vừa gửi điện thoại; chờ ${out.retry_s}s rồi nhấn lại để gửi tiếp.`}[out.phone] || out.error || '';
   } catch (e) { $('simStatus').textContent = 'Không gửi được tới điện thoại: '+e.message; }
 }
@@ -676,7 +678,7 @@ function setSim(id) {
     return;
   }
   const scene = info.demo_scenes[id];
-  if ($('sound').checked) {   // a key press counts as a user gesture, so audio may start here
+  if ($('sound').checked && scene.level > 0) {   // a key press counts as a user gesture, so audio may start here
     if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
     audioContext.resume().then(() => beep(scene.level)).catch(() => {});
   }
@@ -689,7 +691,7 @@ setInterval(() => {
   if (!sim || running) return;
   renderSim();
   const level = info.demo_scenes[sim].level;
-  if ($('sound').checked && performance.now()-lastBeep > 3000) beep(level);
+  if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level);
 }, 500);
 
 document.addEventListener('keydown', e => {

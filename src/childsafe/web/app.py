@@ -466,8 +466,8 @@ def create_app(demo: Demo) -> FastAPI:
         alerts' quiet times and phone_level stay untouched, and nothing enters the session rows."""
         if scene not in SCENES:
             return JSONResponse({'error':'unknown scene'},status_code=422)
-        if SCENES[scene].get('food') and not demo.cfg.get('food', {}).get('notify_phone', False):
-            return {'phone':'food'}      # same as a real alert: someone only eating stays on screen
+        if SCENES[scene]['level'] == NORMAL:
+            return {'phone':'safe'}      # a safe scene has nothing to send
         notifier = getattr(demo, 'notifier', None)
         if notifier is None:
             return {'phone':'off'}
