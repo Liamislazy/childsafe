@@ -417,7 +417,7 @@ const heldName = (classifierName, yoloLabel) =>
   !yoloLabel || CLASSIFIER_KINDS.has(yoloLabel) ? classifierName : yoloLabel;
 
 function renderRuntime(res) {
-  const names = ['CHƯA GHI NHẬN NGUY CƠ', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
+  const names = ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
   const colors = ['#34c374', '#f0a92b', '#ef5b4c'];
   const status = $('runtimeStatus');
   status.replaceChildren();
@@ -584,8 +584,10 @@ function simulated(res) {
     level: scene.level, level_name: scene.level_name, green: true, caregiver_action: scene.caregiver_action,
     image_observation: 'observable', mouth_visible: true, validation_status: 'unvalidated', object_scope: 'limited',
     object_localized: true, object: scene.object || 'vật trong tay', yolo_label: scene.object,
-    class: scene.object || '', status: scene.object ? 'unsafe' : 'uncertain',
-    hazard_status: scene.object ? 'known_hazard' : 'context_unknown', hazard_source: scene.object ? 'detector' : 'none',
+    class: scene.object || '', status: scene.food ? 'safe' : scene.object ? 'unsafe' : 'uncertain',
+    hazard_status: scene.object && !scene.food ? 'known_hazard' : 'context_unknown', hazard_source: scene.object ? 'detector' : 'none',
+    food: scene.food || '', eating: !!scene.food, ignored_adult: false,
+    age_group: real?.age_group === 'child' ? 'child' : 'unknown', age_name: real?.age_group === 'child' ? 'trẻ em' : 'chưa rõ tuổi',
     object_confidence: null, mask_reliable: true, mask_temporally_stable: true, candidate_localization: 'mask',
     object_box: objectBox, d, d_object: d, d_hand: real?.d_hand ?? null, d_source: 'object', near: nearMouth,
     dwell: (performance.now()-simStart)/1000, notify: false, reason: scene.reason,
@@ -621,6 +623,7 @@ async function simPhone(id) {
     $('simStatus').textContent = {
       queued: 'Đã chuyển bản mô phỏng đi gửi tới điện thoại (tiêu đề giống cảnh báo thật).',
       off: 'Chưa bật cảnh báo điện thoại (chạy kèm --notify-url); chỉ mô phỏng trên màn hình.',
+      food: 'Đồ ăn không gửi tới điện thoại (giống cảnh báo thật).',
       throttled: `Vừa gửi điện thoại; chờ ${out.retry_s}s rồi nhấn lại để gửi tiếp.`}[out.phone] || out.error || '';
   } catch (e) { $('simStatus').textContent = 'Không gửi được tới điện thoại: '+e.message; }
 }

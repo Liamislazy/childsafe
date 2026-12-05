@@ -17,7 +17,7 @@ def test_scenes_use_real_alert_texts_and_unique_keys():
     finally:
         demo.close()
     assert sorted(s['key'] for s in scenes.values()) == ['1', '2', '3', '4', '5']
-    assert scenes['knife_hand']['level'] == DANGER and scenes['fork_hand']['level'] == CAUTION
+    assert scenes['knife_hand']['level'] == DANGER and scenes['food_mouth']['level'] == CAUTION
     for sid, scene in scenes.items():
         assert scene['reason'] == REASONS[SCENES[sid]['reason']]   # same text as a real alert
         assert scene['level_name'] in ('caution', 'danger') and scene['caregiver_action']
@@ -32,13 +32,26 @@ def test_phone_copy_is_labelled_throttled_and_leaves_real_alerts_alone():
     try:
         assert client.post('/api/demo/alert', params={'scene': 'nope'}).status_code == 422
         assert client.post('/api/demo/alert', params={'scene': 'knife_hand'}).json() == {'phone': 'queued'}
-        again = client.post('/api/demo/alert', params={'scene': 'fork_hand'}).json()
+        again = client.post('/api/demo/alert', params={'scene': 'knife_mouth'}).json()
         assert again['phone'] == 'throttled' and again['retry_s'] > 0
     finally:
         demo.close()
     assert len(sent) == 1 and sent[0][0] == DANGER and sent[0][1] == 'ChildSafe: NGUY HIỂM'
     assert 'dao' in sent[0][2].lower()
     assert real == [] and demo.rows == [] and not hasattr(demo, 'phone_level')
+
+
+def test_food_scene_stays_off_phones_like_a_real_food_alert():
+    sent = []
+    demo = runtime('empty')
+    demo.notifier = SimpleNamespace(send=lambda *a: sent.append(a), status={'last_error': ''}, url='https://x', close=lambda: None)
+    try:
+        client = TestClient(create_app(demo))
+        assert client.get('/api/info').json()['demo_scenes']['food_mouth']['food'] == 'chuối'
+        assert client.post('/api/demo/alert', params={'scene': 'food_mouth'}).json() == {'phone': 'food'}
+    finally:
+        demo.close()
+    assert sent == []
 
 
 def test_without_phone_alerts_the_simulation_stays_on_screen():

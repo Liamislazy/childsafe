@@ -37,7 +37,7 @@ Nhấn `H` để xem bảng phím; chạy được cả khi camera tắt.
 | `1` | Dao trên tay | NGUY CƠ CAO |
 | `2` | Kéo trên tay | NGUY CƠ CAO |
 | `3` | Dao sát miệng | NGUY CƠ CAO |
-| `4` | Nĩa trên tay | CẦN CHÚ Ý |
+| `4` | Đồ ăn gần miệng (không gửi điện thoại, như cảnh báo thật) | CẦN CHÚ Ý |
 | `5` | Vật chưa rõ gần miệng | CẦN CHÚ Ý |
 | `0` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
 | `P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |

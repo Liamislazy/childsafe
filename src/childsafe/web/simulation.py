@@ -12,7 +12,7 @@ from __future__ import annotations
 
 from childsafe.alerts.processor import CAUTION, DANGER, LEVEL_NAMES
 from childsafe.product import caregiver_action
-from childsafe.web.labels import reason_vi
+from childsafe.web.labels import FOOD_NAMES, reason_vi
 
 # key: keyboard shortcut. place: where the fake object is drawn ('hand' or 'mouth').
 # reason: the English reason string the real alert processor emits for this case.
@@ -23,8 +23,9 @@ SCENES = {
                           reason='knife or scissors held in hand'),
     'knife_mouth': dict(key='3', level=DANGER, object='knife', name='Dao sát miệng', place='mouth',
                         reason='detected hazard near mouth in image'),
-    'fork_hand': dict(key='4', level=CAUTION, object='fork', name='Nĩa trên tay', place='hand',
-                      reason='fork held in hand'),
+    # Food stays CAUTION on screen but, like a real alert, reaches phones only if food.notify_phone.
+    'food_mouth': dict(key='4', level=CAUTION, object='banana', name='Đồ ăn gần miệng', place='mouth',
+                       reason='food near mouth', food='banana'),
     'unknown_mouth': dict(key='5', level=CAUTION, object='', name='Vật chưa rõ gần miệng', place='mouth',
                           reason='possible held object near mouth; localization uncertain'),
 }
@@ -37,7 +38,7 @@ def scenes_for_page() -> dict:
     """Scene table for /api/info, with the Vietnamese texts real alerts show."""
     return {sid: dict(key=s['key'], level=s['level'], level_name=LEVEL_NAMES[s['level']],
                       object=s['object'], name=s['name'], place=s['place'],
-                      reason=reason_vi(s['reason']),
+                      reason=reason_vi(s['reason']), food=FOOD_NAMES.get(s.get('food', ''), ''),
                       caregiver_action=caregiver_action(s['level'], 'observable', True))
             for sid, s in SCENES.items()}
 
