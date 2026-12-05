@@ -251,7 +251,10 @@ nắm tay che mất tay, hoặc vật ngậm ở miệng mà tay để chỗ kh�
   cổng mask đáng tin, mask ổn định và dwell giữ nguyên. Hai người cùng gần thì không gán.
 - `detector.roi_mouth_without_hand`: người không thấy tay vẫn được quét phóng to
   một ô vuông `roi_mouth_scale` bề rộng mặt quanh miệng.
-- `start_web_demo.ps1 -Demo` bật `-Accurate` (YOLO11m-seg khi có GPU CUDA).
+- `start_web_demo.ps1 -Accurate` chọn YOLO11m-seg khi có GPU CUDA. KHÔNG bật mặc định: trên
+  laptop RTX 3050, một phiên webcam 70 giây (2026-12-06) có khung ~0,22 s và 63% khung quá
+  `runtime.stale_frame_s` (0,25 s) nên bị bỏ; mask vật gần như không bao giờ ổn định
+  (0,5% khung). Đo trên ảnh mẫu: phần detector ~50 ms với s, ~133 ms với m (640×480).
 
 Các giá trị là điểm khởi đầu, CHƯA tinh chỉnh trên dev. Với `rules.any_object_danger`,
 gán thêm vật cũng có thể làm tăng báo động NGUY HIỂM nhầm; chưa đo số báo nhầm/giờ.
