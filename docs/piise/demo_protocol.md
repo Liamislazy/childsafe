@@ -42,7 +42,9 @@ Nhấn `H` để xem bảng phím; chạy được cả khi camera tắt.
 | `0` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
 | `P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |
 
-- Khi camera bật, vật giả được vẽ vào tay (hoặc cạnh miệng) của người thật trong khung.
+- Khi camera bật, tên vật của cảnh (dao, kéo…) được gắn lên khung và viền của vật thật mà camera
+  thấy gần miệng nhất, nên chữ đi theo đạo cụ đang cầm. Không thấy vật nào thì vẽ một khung giả
+  vào tay (hoặc cạnh miệng) của người thật trong khung.
 - Bản demo này (repo riêng) **không hiện chữ MÔ PHỎNG** trên màn hình hay điện thoại.
   Người trình bày nói rõ với giáo viên đây là mô phỏng giao diện, không phải model nhận ra vật.
 - Lý do và hướng dẫn hiển thị lấy đúng câu của cảnh báo thật (`src/childsafe/web/simulation.py`).

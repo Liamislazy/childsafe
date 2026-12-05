@@ -434,7 +434,9 @@ def create_app(demo: Demo) -> FastAPI:
                                 if getattr(demo,'notifier',None) is not None else None),
                 "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")},
                 'age_group': demo.cfg.get('age_group', {}),
-                'max_people': demo.cfg.get('runtime', {}).get('max_people', 4)}
+                'max_people': demo.cfg.get('runtime', {}).get('max_people', 4),
+                # YOLO labels the page shows as "đồ ăn" (same list the alert rule uses)
+                'food_labels': demo.cfg.get('food', {}).get('detector_labels', []) if demo.cfg.get('food', {}).get('enabled') else []}
 
     @app.get("/api/phone")
     async def phone():
