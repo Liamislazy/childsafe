@@ -272,3 +272,15 @@ Phiên webcam 36 giây, 1 người cầm điện thoại ở miệng, YOLO11s: k
   nên mask chỉ đáng tin xen kẽ và chỉ 7% khung có mask ổn định. Nay có `quality.mask_conf_hold`
   (0,45, CHƯA tinh chỉnh): cùng vật vừa có mask đáng tin ở khung trước thì giữ đáng tin khi
   điểm ≥ 0,45. Vật mới vẫn cần 0,6. Điều này làm NGUY HIỂM dễ đạt hơn; chưa đo báo nhầm/giờ.
+
+## Chạy video có sẵn trên trang demo (2026-12-06)
+
+Nút **Chạy video có sẵn** cho chọn một file video trên máy. Trình duyệt phát file ở tốc độ
+thường từ một object URL và gửi từng khung qua `/api/frame` giống hệt webcam, nên cùng
+pipeline, cùng giới hạn `stale_frame_s` và cùng cảnh báo (kể cả gửi điện thoại). Video
+không tải lên mạng, không lưu lại; file hiển thị đúng chiều quay (webcam thì lật như gương).
+Chỉ dùng video người lớn đóng vai với đạo cụ an toàn (`docs/ethics.md`).
+
+Vì xử lý theo thời gian thực, số khung được xét bằng tốc độ máy (~4–5 khung/giây trên laptop
+RTX 3050), không phải mọi khung của file. Trong trình duyệt nhúng của ứng dụng Claude, mỗi lần
+nén khung sang JPEG mất ~1 s nên gần như mọi khung quá hạn; hãy dùng Chrome/Edge.

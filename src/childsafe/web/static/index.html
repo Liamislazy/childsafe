@@ -39,6 +39,7 @@
            aspect-ratio: 4 / 3; }
   .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { transform: scaleX(-1); }
+  .stage.file video { transform: none; }
   .controls { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-top: 12px; }
   .controls label { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
   select, input[type=range] { accent-color: var(--accent); }
@@ -152,11 +153,15 @@
       <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
       <div class="controls">
         <button id="startBtn" class="btn">Bật camera</button>
+        <button id="videoBtn" class="btn ghost">Chạy video có sẵn</button>
+        <input id="videoFile" type="file" accept="video/*" hidden>
         <button id="resetBtn" class="btn ghost">Đặt lại cảnh báo</button>
         <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
       <div id="liveErr" class="err"></div>
+      <p class="note">Video có sẵn: chỉ dùng video người lớn đóng vai với đạo cụ an toàn, không dùng video trẻ em thật.
+        Video phát ngay trong trình duyệt ở tốc độ thường; máy chỉ nhận từng khung như với camera, không tải video lên mạng và không lưu lại.</p>
       <div class="legend">
         <span><i class="box"></i>người</span><span><i style="background:#4fd1ff"></i>tay</span>
         <span><i style="background:#ff4fd8"></i>miệng</span><span><i style="background:#f0a92b"></i>vật</span>
@@ -243,6 +248,10 @@ const $ = id => document.getElementById(id);
 let info = null, running = false, starting = false, stream = null, frames = 0, lastFpsT = performance.now();
 let runToken = 0, lastReply = 0, lastGood = 0, lastShownLevel = 0, audioContext = null, lastBeep = 0, lastLevel = 0;
 let cameraToken = '', sequence = 0, lastSync = 0, lastMediaFrame = -1, latestMediaFrame = -1;
+// Source: the webcam (mirrored, like a mirror) or a local video file chosen by the user (shown as
+// recorded). The file is played by the browser from an object URL; it is never uploaded or saved.
+let fileUrl = '', pendingFile = null;
+const mirrored = () => !fileUrl;
 function observeVideoFrames(v,generation) {
   if (!v.requestVideoFrameCallback) return;
   v.requestVideoFrameCallback((_,metadata)=>{
@@ -315,36 +324,53 @@ function askTerms() {
 $('termsAgree').onchange = () => { $('termsAccept').disabled = !$('termsAgree').checked; };
 $('termsCancel').onclick = () => {
   $('termsDialog').close();
+  pendingFile = null;
   $('liveErr').textContent = 'Cần đồng ý điều khoản sử dụng trước khi bật camera.';
 };
 $('termsAccept').onclick = () => {
   termsOk = true;
   try { localStorage.setItem(TERMS_KEY, TERMS_VERSION); } catch {}
   $('termsDialog').close(); $('liveErr').textContent = '';
-  start();
+  start(pendingFile); pendingFile = null;
 };
 
-async function start() {
+async function start(file=null) {
   if (starting) { stop(); return; }
   if (running) { stop(); return; }
-  if (!termsAccepted()) { askTerms(); return; }
+  if (!termsAccepted()) { pendingFile = file; askTerms(); return; }
   starting = true;
-  $('startBtn').textContent='Hủy bật camera';
+  $('startBtn').textContent = file ? 'Dừng video' : 'Hủy bật camera';
+  $('videoBtn').disabled = true;
   const generation = ++runToken;
-  let acquired;
-  try {
-    // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
-    acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) { if (generation === runToken) { stop(); $("liveErr").textContent = "Không mở được camera: " + e.message; } return; }
-  if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
-  stream = acquired;
+  const v = $("video");
+  if (file) {
+    fileUrl = URL.createObjectURL(file);
+    v.srcObject = null; v.loop = false; v.src = fileUrl;
+    $('video').parentElement.classList.add('file');
+    v.onended = () => {
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent = 'Video đã chạy hết. Tải số liệu phiên trong "Công cụ thử nghiệm" nếu cần.';
+    };
+    v.onerror = () => {
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent = 'Trình duyệt không phát được file này. Thử file .mp4 (H.264) hoặc .webm.';
+    };
+  } else {
+    let acquired;
+    try {
+      // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
+      acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) { if (generation === runToken) { stop(); $("liveErr").textContent = "Không mở được camera: " + e.message; } return; }
+    if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
+    stream = acquired;
+    for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
+    });
+    v.srcObject = stream;
+  }
   $("liveErr").textContent = "";
-  for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
-    if (generation !== runToken) return;
-    stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
-  });
-  $("video").srcObject = stream;
-  try { await $("video").play(); await cameraClock(false,generation); } catch(e) {
+  try { await v.play(); await cameraClock(false,generation); } catch(e) {
     if (generation === runToken) { stop(); $("liveErr").textContent=e.message; } return;
   }
   if (generation !== runToken) return;
@@ -357,15 +383,21 @@ async function start() {
   starting = false; running = true; lastReply = performance.now(); lastLevel = 0;
   $('snapshotBtn').disabled=false;
   frames = 0; lastFpsT = performance.now();
-  $("startBtn").textContent = "Tắt camera"; loop(runToken);
+  $("startBtn").textContent = fileUrl ? "Dừng video" : "Tắt camera"; loop(runToken);
 }
 function stop() {
   starting = false;
   if (cameraToken) fetch('/api/camera/end?'+new URLSearchParams({token:cameraToken}),{method:'POST'});
   cameraToken = '';
   running = false; runToken++; $("startBtn").textContent = "Bật camera";
-  $('snapshotBtn').disabled=true;
+  $('snapshotBtn').disabled=true; $('videoBtn').disabled=false;
   if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (fileUrl) {
+    const v = $('video'); v.pause(); v.onended = v.onerror = null;
+    v.removeAttribute('src'); v.load(); URL.revokeObjectURL(fileUrl); fileUrl = '';
+    v.parentElement.classList.remove('file');
+  }
   const ctx = $("overlay").getContext("2d"); ctx.clearRect(0, 0, 9999, 9999); $("stats").textContent = "Camera đã tắt";
   $("runtimeStatus").textContent = 'Camera đã tắt'; $("liveModels").replaceChildren();
   if (sim) renderSim();
@@ -382,7 +414,8 @@ async function loop(token) {
   const captureT = performance.now()/1000; // browser snapshot time, not sensor capture
   work.width = v.videoWidth; work.height = v.videoHeight;
   const wctx = work.getContext("2d");
-  wctx.setTransform(-1, 0, 0, 1, work.width, 0);          // mirror, so overlay matches what the user sees
+  // Camera: mirror, so the overlay matches the mirrored preview. File: as recorded.
+  if (mirrored()) wctx.setTransform(-1, 0, 0, 1, work.width, 0); else wctx.setTransform(1, 0, 0, 1, 0, 0);
   wctx.drawImage(v, 0, 0);
   const blob = await new Promise(r => work.toBlob(r, "image/jpeg", 0.85));
   if (!running || token !== runToken) return;
@@ -446,7 +479,8 @@ async function downloadSnapshot() {
   if (!running || !v.videoWidth || !v.videoHeight) return;
   const canvas=document.createElement('canvas'); canvas.width=v.videoWidth; canvas.height=v.videoHeight;
   const context=canvas.getContext('2d',{alpha:false});
-  context.setTransform(-1,0,0,1,canvas.width,0); context.drawImage(v,0,0);
+  if (mirrored()) context.setTransform(-1,0,0,1,canvas.width,0);
+  context.drawImage(v,0,0);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if (!blob || !running || generation!==runToken) return;
   // Explicit user click only. No overlay/predicted labels, upload, automatic
@@ -794,7 +828,9 @@ document.addEventListener('keyup', e => { if (e.key === 'Alt' && info?.demo_scen
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden && (running || starting)) { stop(); $('liveErr').textContent='Camera đã tạm dừng khi tab bị ẩn; bật lại để tạo phiên mới.'; }
 });
-$("startBtn").onclick = start;
+$("startBtn").onclick = () => start();
+$("videoBtn").onclick = () => { if (!running && !starting) { $("videoFile").value = ''; $("videoFile").click(); } };
+$("videoFile").onchange = () => { const file = $("videoFile").files[0]; if (file) start(file); };
 $('snapshotBtn').onclick=downloadSnapshot;
 $("testSound").onclick = async () => {
   if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();

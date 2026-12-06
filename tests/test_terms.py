@@ -21,7 +21,7 @@ def test_terms_page_is_served_and_the_camera_waits_for_consent():
     version = text.split('id="termsVersion">')[1].split('<')[0]
     assert f"TERMS_VERSION = '{version}'" in index         # page and terms ask for the same version
     assert 'href="/terms"' in index and 'id="termsDialog"' in index
-    assert "if (!termsAccepted()) { askTerms(); return; }" in index
+    assert "if (!termsAccepted()) { pendingFile = file; askTerms(); return; }" in index   # camera and video file
 
 
 def test_android_app_asks_for_the_same_terms_version():
