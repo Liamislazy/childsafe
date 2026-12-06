@@ -36,7 +36,7 @@ Nhấn `Alt+H` để xem bảng phím; chạy được cả khi camera tắt.
 |---|---|---|
 | `Alt+Q` | Dao trên tay | NGUY CƠ CAO |
 | `Alt+W` | Kéo trên tay | NGUY CƠ CAO |
-| `Alt+R` | Đồ ăn gần miệng (không kêu, không gửi điện thoại; hệ thống thật vẫn báo CẦN CHÚ Ý) | AN TOÀN |
+| `Alt+E` | Đồ ăn gần miệng (không kêu, không gửi điện thoại; hệ thống thật vẫn báo CẦN CHÚ Ý) | AN TOÀN |
 | `Alt+T` | Vật chưa rõ gần miệng; để yên 5 giây thì leo thang thành báo khẩn | CẦN CHÚ Ý → báo khẩn |
 | `Alt+Y` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
 | `Alt+P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |

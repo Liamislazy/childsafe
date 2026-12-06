@@ -24,7 +24,7 @@ SCENES = {
                           reason='knife or scissors held in hand'),
     # Team choice for the demo: the food scene reads AN TOÀN (no beep, no phone). The real system
     # still raises CAUTION for food at the mouth; only this simulated scene differs.
-    'food_mouth': dict(key='R', level=NORMAL, label='AN TOÀN', object='banana', name='Đồ ăn gần miệng',
+    'food_mouth': dict(key='E', level=NORMAL, label='AN TOÀN', object='banana', name='Đồ ăn gần miệng',
                        place='mouth', reason='food near mouth', food='banana'),
     'unknown_mouth': dict(key='T', level=CAUTION, object='', name='Vật chưa rõ gần miệng', place='mouth',
                           reason='possible held object near mouth; localization uncertain'),
