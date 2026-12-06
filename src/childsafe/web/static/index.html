@@ -427,6 +427,7 @@ async function loop(token) {
     if (!response.ok) throw new Error('HTTP '+response.status);
     const res = await response.json();
     if (!running || token !== runToken) return;
+    lastRaw = res;   // the simulation places its object on the latest person seen, even from a late frame
     // A late or expired frame carries no observation. Within info.display_hold_s of the last good
     // result keep showing that result instead of clearing the overlay or flashing KHÔNG KẾT LUẬN
     // (display only: the server's alert state and session rows are unchanged).
@@ -438,6 +439,7 @@ async function loop(token) {
     lastReply = performance.now();
     const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
     if (!hold) { lastGood = performance.now(); lastShownLevel = res.level; draw(shown); renderRuntime(shown); }
+    if (!hold && sim) simShownAt = performance.now();
     if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
     if (!hold) lastLevel = tone(shown);
     frames++;
@@ -626,7 +628,7 @@ function renderRuntime(res) {
   }
 }
 setInterval(() => {
-  if (running && performance.now()-lastReply > 1500) {
+  if (running && !sim && performance.now()-lastReply > 1500) {
     $('runtimeStatus').textContent='Chưa nhận được kết quả mới — không dùng trạng thái cũ để kết luận an toàn.';
     $('liveModels').replaceChildren();
     $('overlay').getContext('2d').clearRect(0,0,$('overlay').width,$('overlay').height);
@@ -688,7 +690,7 @@ function draw(res) {
 // (Alt+Y or Esc turns it off). A scene replaces what the page shows, using the same reason and action
 // texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
 // reaches the alert processor, the session CSV or the real phone quiet times.
-let sim = null, simStart = 0, simEscalated = false;
+let sim = null, simStart = 0, simEscalated = false, lastRaw = null, simShownAt = 0;
 const simEntry = letter => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === letter);
 
 function simulated(res) {
@@ -736,7 +738,11 @@ function simulated(res) {
     limitations: [...base.limitations.filter(m => !m.startsWith('Chưa phát hiện người'))]});
 }
 
-function renderSim() { const res = simulated(null); draw(res); renderRuntime(res); }
+// Draws the scene now, on the latest camera result when the camera runs. A slow laptop drops late
+// frames, so the scene must not wait for a fresh one (keys used to seem to work only once).
+function renderSim() {
+  const res = simulated(running ? lastRaw : null); draw(res); renderRuntime(res); simShownAt = performance.now();
+}
 
 function renderSimKeys() {
   const rows = Object.values(info?.demo_scenes || {}).map(s =>
@@ -782,7 +788,7 @@ function setSim(id) {
     audioContext.resume().then(() => beep(scene.level)).catch(() => {});
   }
   simPhone(id);
-  if (!running) renderSim();
+  renderSim();
 }
 
 // With the camera off nothing else redraws: keep dwell and the reminder beep going like a live alert.
@@ -796,7 +802,7 @@ setInterval(() => {
     if ($('sound').checked) beep(2);
     simPhone(sim, true);
   }
-  if (running) return;
+  if (running && performance.now()-simShownAt < 400) return;   // the live loop drew it just now
   renderSim();
   const level = simEscalated ? 2 : scene.level;
   if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level);
