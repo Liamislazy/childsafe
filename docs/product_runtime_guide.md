@@ -258,3 +258,17 @@ nắm tay che mất tay, hoặc vật ngậm ở miệng mà tay để chỗ kh�
 
 Các giá trị là điểm khởi đầu, CHƯA tinh chỉnh trên dev. Với `rules.any_object_danger`,
 gán thêm vật cũng có thể làm tăng báo động NGUY HIỂM nhầm; chưa đo số báo nhầm/giờ.
+
+## Chớp nháy trên trang demo (2026-12-06)
+
+Phiên webcam 36 giây, 1 người cầm điện thoại ở miệng, YOLO11s: khung ~0,23 s (~4,4 khung/giây),
+21% khung quá `runtime.stale_frame_s` (0,25 s). Hai nguyên nhân chớp:
+
+- Khung quá hạn bị coi là không quan sát được, nên trang nháy KHÔNG KẾT LUẬN (hoặc xoá
+  khung vẽ khi kết quả về muộn). Nay trang giữ kết quả tốt gần nhất tối đa
+  `smoothing.lost_hold_s` (0,8 s, gửi qua `/api/info` là `display_hold_s`). Mức cao hơn
+  không bao giờ bị giữ lại. Chỉ là hiển thị: trạng thái cảnh báo và log trên server không đổi.
+- Điểm YOLO của cùng một vật dao động quanh `min_mask_conf` 0,6 (0,41–0,85, trung vị 0,59),
+  nên mask chỉ đáng tin xen kẽ và chỉ 7% khung có mask ổn định. Nay có `quality.mask_conf_hold`
+  (0,45, CHƯA tinh chỉnh): cùng vật vừa có mask đáng tin ở khung trước thì giữ đáng tin khi
+  điểm ≥ 0,45. Vật mới vẫn cần 0,6. Điều này làm NGUY HIỂM dễ đạt hơn; chưa đo báo nhầm/giờ.

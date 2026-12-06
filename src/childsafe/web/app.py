@@ -369,6 +369,7 @@ class RuntimeDemo(Demo):
                 'escalated':escalation.active, 'escalate_after_s':escalation.after_s,
                 'detector_ok':detector.ok, 'classifier_ok':self.pipeline.classifier is not None and not self.pipeline.classifier_error,
                 'ms':round(out['inference_s']*1000,1), 'frame_gap_ms':round(frame_gap*1000,1),
+                'expired':bool(out.get('expired', False)),
                 'max_gap_ms':round(max_gap*1000,1), 'live_model':self.live_name}
 
 
@@ -442,6 +443,8 @@ def create_app(demo: Demo) -> FastAPI:
         return {"models": {n: Path(p).parent.name for n, p in demo.paths.items()}, "corruptions": KINDS,
                 'runtime': isinstance(demo, RuntimeDemo), 'live_model':getattr(demo,'live_name',None),
                 'stale_frame_s':demo.cfg.get('runtime',{}).get('stale_frame_s',.25),
+                # the page keeps the last good result on screen this long through late/expired frames
+                'display_hold_s':demo.cfg.get('smoothing',{}).get('lost_hold_s',.8),
                 'provenance':getattr(demo,'provenance',{}),
                 'detector':getattr(getattr(demo,'pipeline',None),'detector_selection',{}),
                 'assessment_scope':'Vật gần vùng miệng trên ảnh; chưa nhận diện nghẹn',

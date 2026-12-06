@@ -79,6 +79,19 @@ class MaskEvidence:
 
     def apply(self,obj,t,proximity):
         result=dict(proximity); stable=False
+        # Confidence hysteresis (quality.mask_conf_hold): YOLO's score for one held object swings
+        # around min_mask_conf frame to frame (0.41-0.85 for a phone at the mouth, median 0.59, in one
+        # webcam session). The same object, seen with a reliable mask in the previous frame, keeps
+        # its reliable mask while its score stays >= mask_conf_hold, its mask passes the geometry
+        # checks and its distance is measured from that mask. A new object still needs min_mask_conf.
+        hold=self.cfg.get('mask_conf_hold')
+        if (hold is not None and obj is not None and not result.get('mask_reliable') and self.previous is not None
+                and not self.missing and result.get('candidate_localization')=='mask'
+                and obj.confidence>=hold and 0<t-self.previous[0]<=self.max_gap_s
+                and same_object(self.previous[1],self.previous[2],obj)):
+            result.update(mask_reliable=True,proximity_evidence=True,mask_conf_held=True,
+                          object_d_relative=result['candidate_object_d_relative'],
+                          object_d_px=result.get('candidate_object_d_px',math.nan))
         if obj is None and self.previous is not None and 0<t-self.previous[0]<=self.max_gap_s:
             self.missing=True  # pause: never add an unobserved interval to stability
         elif obj is None or not result.get('mask_reliable'):

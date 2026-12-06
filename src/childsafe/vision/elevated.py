@@ -202,6 +202,7 @@ def object_proximity(detection, lm, f, cfg):
                 mask_geometry_ok=geometry_ok,
                 object_d_relative=d_px/max(f.get('face_width',1),1) if trusted else math.nan,
                 candidate_object_d_relative=candidate_px/max(f.get('face_width',1),1) if candidate else math.nan,
+                candidate_object_d_px=candidate_px if candidate else math.nan,
                 candidate_localization=candidate_source,
                 object_mask_pixels=int(np.count_nonzero(mask)) if mask is not None else 0,
                 object_box_width_px=box[2]-box[0],object_box_height_px=box[3]-box[1],

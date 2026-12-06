@@ -241,7 +241,7 @@
 <script>
 const $ = id => document.getElementById(id);
 let info = null, running = false, starting = false, stream = null, frames = 0, lastFpsT = performance.now();
-let runToken = 0, lastReply = 0, audioContext = null, lastBeep = 0, lastLevel = 0;
+let runToken = 0, lastReply = 0, lastGood = 0, lastShownLevel = 0, audioContext = null, lastBeep = 0, lastLevel = 0;
 let cameraToken = '', sequence = 0, lastSync = 0, lastMediaFrame = -1, latestMediaFrame = -1;
 function observeVideoFrames(v,generation) {
   if (!v.requestVideoFrameCallback) return;
@@ -394,14 +394,19 @@ async function loop(token) {
     if (!response.ok) throw new Error('HTTP '+response.status);
     const res = await response.json();
     if (!running || token !== runToken) return;
-    if (performance.now()/1000-captureT > info.stale_frame_s) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
+    // A late or expired frame carries no observation. Within info.display_hold_s of the last good
+    // result keep showing that result instead of clearing the overlay or flashing KHÔNG KẾT LUẬN
+    // (display only: the server's alert state and session rows are unchanged).
+    const late = performance.now()/1000-captureT > info.stale_frame_s || res.expired;
+    // A higher level is never held back.
+    const hold = late && res.level <= lastShownLevel && performance.now()-lastGood < 1000*(info.display_hold_s ?? 0);
+    if (late && !hold) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
     $("liveErr").textContent = "";
     lastReply = performance.now();
     const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
-    draw(shown);
-    renderRuntime(shown);
-    if ($("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
-    lastLevel = tone(shown);
+    if (!hold) { lastGood = performance.now(); lastShownLevel = res.level; draw(shown); renderRuntime(shown); }
+    if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
+    if (!hold) lastLevel = tone(shown);
     frames++;
     const now = performance.now();
     if (now - lastFpsT > 1000) {

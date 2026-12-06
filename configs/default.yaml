@@ -288,6 +288,10 @@ quality:
   max_brightness: 220
   min_mask_px: 16
   min_mask_conf: 0.6
+  # Hysteresis: the same object that had a reliable mask in the previous frame stays reliable while
+  # its score is >= this (MaskEvidence). UNTUNED starting value (2026-12-06), chosen from one
+  # webcam session where a phone at the mouth scored 0.41-0.85 (median 0.59). null = off.
+  mask_conf_hold: 0.45
   min_mask_in_box: 0.8
   min_mask_component_fraction: 0.8
   mask_stability_s: 0.1

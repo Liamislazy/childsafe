@@ -567,7 +567,8 @@ class FramePipeline:
             f['other_s'] = max(0.,inference_s-sum(self.timings.values()))
             f['peak_process_memory_bytes'] = memory
         # A later person's work may expire the whole shared source sample.
-        if processing_deadline is not None and time.perf_counter() > processing_deadline:
+        expired = processing_deadline is not None and time.perf_counter() > processing_deadline
+        if expired:
             outputs = []
             for f in rows:
                 f.update(frame_valid=False,mouth_visible=False,face_ok=False,hand_ok=False,
@@ -594,7 +595,7 @@ class FramePipeline:
             'degraded' if any(o['observation'] == 'degraded' for o in considered) else 'observable')
         aggregate = dict(t=t, level=level, reason='; '.join(sorted({o['reason'] for o in considered if o['reason']})),
                          observation=quality, green=bool(considered) and all(o['green'] for o in considered),
-                         persons=outputs, feature_rows=rows, inference_s=inference_s,
+                         persons=outputs, feature_rows=rows, inference_s=inference_s, expired=expired,
                          calibrated=self.cfg.get('quality',{}).get('calibrated',False),
                          observation_reasons=sorted({r for o in considered for r in o['observation_reasons']}),
                          d=math.nan, near=False, dwell=0., obj_status='none', obj_class='', p_unsafe=math.nan)
