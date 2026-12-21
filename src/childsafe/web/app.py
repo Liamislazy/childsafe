@@ -20,7 +20,8 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from PIL import Image,UnidentifiedImageError
 from starlette.concurrency import run_in_threadpool
 
-from childsafe.alerts.processor import LEVEL_NAMES, AlertProcessor
+from childsafe.alerts.escalation import CautionEscalation, escalation_text
+from childsafe.alerts.processor import CAUTION, DANGER, LEVEL_NAMES, NORMAL, AlertProcessor
 from childsafe.data.corruptions import KINDS, corrupt
 from childsafe.vision.geometry import MOUTH, GeometryExtractor
 from childsafe.vision.landmarks import LandmarkDetector
@@ -29,9 +30,10 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import reason_vi
+from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
+from childsafe.web.simulation import PHONE_MIN_GAP_S, SCENES, phone_message, scenes_for_page
 
 STATIC = Path(__file__).parent / "static"
 
@@ -173,6 +175,7 @@ class RuntimeDemo(Demo):
         self.annotations, self.open_annotation = [], None
         self.recording_full = False
         self.prev_frame_t = None
+        self.notifier = None    # childsafe.notify.PhoneNotifier when phone alerts are configured
 
     def reset(self):
         self.pipeline.reset()
@@ -181,6 +184,8 @@ class RuntimeDemo(Demo):
         self.recording_full = False
         self.prev_frame_t = None
         self.slots = {}
+        if getattr(self, 'escalation', None) is not None:
+            self.escalation.reset()
 
     def _slot(self, shown_ids):
         """Short display number per person (1, 2, ...). Internal track IDs never repeat (alert
@@ -203,6 +208,8 @@ class RuntimeDemo(Demo):
             return pd.DataFrame(self.rows).to_csv(index=False)
 
     def close(self):
+        if getattr(self, 'notifier', None) is not None:
+            self.notifier.close()
         self.pipeline.close()
 
     def frame(self, body, kind, severity, mode, *, deadline=None, frame_age_s=0.,
@@ -258,6 +265,15 @@ class RuntimeDemo(Demo):
                 'caregiver_action':caregiver_action(person['level'], person['observation'], person['green']),
                 'level': person['level'], 'level_name': LEVEL_NAMES[person['level']],
                 'observation': person['observation'], 'green': person['green'],
+                'age_group': person.get('age_group', 'unknown'),
+                'age_name': AGE_GROUPS.get(person.get('age_group', 'unknown'), 'chưa rõ tuổi'),
+                'ignored_adult': bool(person.get('ignored_adult')),
+                # '' when nothing is held; the page shows "đồ vật khác" for a held non-food object.
+                'food': FOOD_NAMES.get(person.get('food', ''), person.get('food', '')),
+                'eating': bool(person.get('eating')),
+                'face_body_ratio': _nan_to_none(features.get('face_body_ratio', math.nan)),
+                'face_body_median': _nan_to_none(features.get('face_body_median', math.nan)),
+                'age_samples': int(features.get('age_samples', 0) or 0),
                 'image_observation':person['image_observation'],
                 'validation_status':person['validation_status'], 'object_scope':person['object_scope'],
                 'reason': reason_vi(person['reason']), 'reasons': [reason_vi(r) for r in person['observation_reasons']],
@@ -316,6 +332,28 @@ class RuntimeDemo(Demo):
             limitations.append('Chưa phát hiện người: đưa người và tay vào khung hình, tăng ánh sáng.')
         if any(row.get('roi_budget_skips',0) for row in out['feature_rows']):
             limitations.append('Thiếu thời gian để dò vật trong vùng nhỏ ở ảnh này; có thể bỏ sót vật ở xa.')
+        # A CAUTION that lasts is sent to the phone as urgent (alerts/escalation.py). Notification only:
+        # the level shown and written to the session rows stays CAUTION.
+        escalation = getattr(self, 'escalation', None)
+        if escalation is None:
+            escalation = self.escalation = CautionEscalation.from_config(self.cfg)
+        escalate = escalation.update(out.get('notify_level', out['level']), out.get('notify_reason', out['reason']), t)
+        notifier = getattr(self, 'notifier', None)
+        if notifier is not None:
+            # Text only: level, reason and time leave this machine, never the image. Uses the
+            # frame's overall level, not per person: track IDs change and each new ID would
+            # buzz again. notifier.alert adds a quiet time per level.
+            # notify_level leaves out someone only eating (food.notify_phone), which stays on screen.
+            level, previous = out.get('notify_level', out['level']), getattr(self, 'phone_level', NORMAL)
+            self.phone_level = level
+            if level > previous and level >= CAUTION:
+                notifier.alert(level, 'ChildSafe: ' + ('NGUY HIỂM' if level >= DANGER else 'CHÚ Ý'),
+                               f"{reason_vi(out.get('notify_reason', out['reason'])) or 'Vật cần chú ý'} · {time.strftime('%H:%M:%S')}")
+            if escalate:
+                notifier.alert(DANGER, 'ChildSafe: NGUY HIỂM', escalation_text(
+                    escalation.after_s, reason_vi(out.get('notify_reason', out['reason'])), time.strftime('%H:%M:%S')))
+            if notifier.status['last_error']:
+                limitations.append('Chưa gửi được cảnh báo tới điện thoại ('+notifier.status['last_error']+').')
         max_gap = self.cfg['temporal'].get('max_gap_s',.25)
         if frame_gap > max_gap or out['inference_s'] > max_gap:
             limitations.append(f'Khoảng giữa hai frame {frame_gap*1000:.0f} ms (xử lý {out["inference_s"]*1000:.0f} ms) '
@@ -328,8 +366,10 @@ class RuntimeDemo(Demo):
                 'caregiver_action':caregiver_action(out['level'], out['observation'], out['green']),
                 'reason':reason_vi(out['reason']), 'limitations':limitations,
                 'notify':any(p['notify'] for p in people),
+                'escalated':escalation.active, 'escalate_after_s':escalation.after_s,
                 'detector_ok':detector.ok, 'classifier_ok':self.pipeline.classifier is not None and not self.pipeline.classifier_error,
                 'ms':round(out['inference_s']*1000,1), 'frame_gap_ms':round(frame_gap*1000,1),
+                'expired':bool(out.get('expired', False)),
                 'max_gap_ms':round(max_gap*1000,1), 'live_model':self.live_name}
 
 
@@ -393,17 +433,80 @@ def create_app(demo: Demo) -> FastAPI:
     def index():
         return FileResponse(STATIC / "index.html")
 
+    @app.get("/terms")
+    def terms():
+        """Terms of use; the page asks for consent (stored in the browser only) before the camera starts."""
+        return FileResponse(STATIC / "terms.html")
+
     @app.get("/api/info")
     def info():
         return {"models": {n: Path(p).parent.name for n, p in demo.paths.items()}, "corruptions": KINDS,
                 'runtime': isinstance(demo, RuntimeDemo), 'live_model':getattr(demo,'live_name',None),
                 'stale_frame_s':demo.cfg.get('runtime',{}).get('stale_frame_s',.25),
+                # the page keeps the last good result on screen this long through late/expired frames
+                'display_hold_s':demo.cfg.get('smoothing',{}).get('lost_hold_s',.8),
                 'provenance':getattr(demo,'provenance',{}),
                 'detector':getattr(getattr(demo,'pipeline',None),'detector_selection',{}),
                 'assessment_scope':'Vật gần vùng miệng trên ảnh; chưa nhận diện nghẹn',
                 'product_scope':product_scope(demo.cfg, getattr(getattr(demo,'pipeline',None),'detector',None)),
                 'hazard_policy':demo.cfg.get('hazard_policy',{}),
-                "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")}}
+                'demo_scenes':scenes_for_page(),
+                'caution_escalate_s':CautionEscalation.from_config(demo.cfg).after_s,
+                'phone_alerts':(dict(demo.notifier.status, url=demo.notifier.url)
+                                if getattr(demo,'notifier',None) is not None else None),
+                "thresholds": {k: demo.cfg["temporal"][k] for k in ("d_enter", "d_exit")},
+                'age_group': demo.cfg.get('age_group', {}),
+                'max_people': demo.cfg.get('runtime', {}).get('max_people', 4),
+                # YOLO labels the page shows as "đồ ăn" (same list the alert rule uses)
+                'food_labels': demo.cfg.get('food', {}).get('detector_labels', []) if demo.cfg.get('food', {}).get('enabled') else []}
+
+    @app.get("/api/phone")
+    async def phone():
+        """Pairing dialog status; polling it also syncs with the alert service (throttled)."""
+        notifier = getattr(demo, 'notifier', None)
+        if notifier is None:
+            return JSONResponse({'enabled': False}, headers={'Cache-Control': 'no-store'})
+        await run_in_threadpool(notifier.refresh)
+        return JSONResponse({'enabled': True, 'url': notifier.url, 'paired': bool(notifier.pairing_code),
+                             'subscribers': notifier.status['subscribers'], 'sent': notifier.status['sent'],
+                             'last_error': notifier.status['last_error']}, headers={'Cache-Control': 'no-store'})
+
+    @app.get("/api/phone/qr.svg")
+    def phone_qr():
+        notifier = getattr(demo, 'notifier', None)
+        link = notifier.pairing_url() if notifier is not None else ''
+        if not link:
+            return JSONResponse({'error': 'phone alerts not ready'}, status_code=404)
+        import segno
+        out = io.BytesIO()
+        segno.make(link, error='m').save(out, kind='svg', scale=8, border=2, dark='#000', light='#fff')
+        return Response(out.getvalue(), media_type='image/svg+xml', headers={'Cache-Control': 'no-store'})
+
+    @app.post('/api/demo/alert')
+    def demo_alert(scene: str, escalated: bool = False):
+        """Phone copy of a simulated scene (page shortcut). Uses send(), not alert(): the real
+        alerts' quiet times and phone_level stay untouched, and nothing enters the session rows."""
+        if scene not in SCENES:
+            return JSONResponse({'error':'unknown scene'},status_code=422)
+        if SCENES[scene]['level'] == NORMAL:
+            return {'phone':'safe'}      # a safe scene has nothing to send
+        notifier = getattr(demo, 'notifier', None)
+        if notifier is None:
+            return {'phone':'off'}
+        now = time.monotonic()
+        if escalated:     # once per key press, after the scene has lasted: never throttled
+            if not SCENES[scene]['level'] == CAUTION:
+                return JSONResponse({'error':'only a caution scene escalates'},status_code=422)
+            demo.demo_phone_t = now
+            notifier.send(*phone_message(scene, time.strftime('%H:%M:%S'),
+                                         CautionEscalation.from_config(demo.cfg).after_s))
+            return {'phone':'urgent'}
+        last = getattr(demo, 'demo_phone_t', None)
+        if last is not None and now-last < PHONE_MIN_GAP_S:
+            return {'phone':'throttled','retry_s':round(PHONE_MIN_GAP_S-(now-last),1)}
+        demo.demo_phone_t = now
+        notifier.send(*phone_message(scene, time.strftime('%H:%M:%S')))
+        return {'phone':'queued'}
 
     @app.post("/api/frame")
     async def frame(request: Request, kind: str = "", severity: int = 0, mode: str = "hand",

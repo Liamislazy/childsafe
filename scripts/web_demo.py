@@ -8,11 +8,17 @@ click "Start camera". Localhost only; frames are never saved. Numeric session
 features remain in memory until reset and can be downloaded explicitly.
 """
 import argparse
+import os
+import sys
 from pathlib import Path
+
+# The shared .venv has the main checkout installed; this copy must serve its own code.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 import uvicorn
 
 from childsafe.config import ROOT, FULL_DATASET_CHECKPOINT, MOBILENET_CHECKPOINT, load_config
+from childsafe.notify import PhoneNotifier, load_settings, save_settings
 from childsafe.web.app import RuntimeDemo, create_app
 from childsafe.runtime import configure_runtime
 
@@ -39,6 +45,17 @@ def main():
                     help="GPU: use the larger yolo11m-seg detector (best for far objects; ~130-180 ms per frame)")
     ap.add_argument("--single-person", action="store_true",
                     help="follow only the largest person (ignore photos/screens/small faces in view)")
+    ap.add_argument("--max-people", type=int,
+                    help="most people tracked at once (1-10; default from config: 6). More people cost more time per frame")
+    ap.add_argument("--no-age-filter", action="store_true",
+                    help="alert for everyone, adults included (demos and tests where an adult acts out a child)")
+    ap.add_argument("--notify-url", default=os.environ.get("CHILDSAFE_NOTIFY_URL", ""),
+                    help="phone-alert service URL (docs/phone_alerts.md); token from CHILDSAFE_NOTIFY_TOKEN. "
+                         "Without it, the URL and token saved by --remember-phone are used")
+    ap.add_argument("--remember-phone", action="store_true",
+                    help="save --notify-url and CHILDSAFE_NOTIFY_TOKEN on this machine (git-ignored outputs/) "
+                         "so later runs send phone alerts with no flag or variable")
+    ap.add_argument("--no-phone", action="store_true", help="do not send phone alerts this run")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
     if not models:
@@ -56,9 +73,28 @@ def main():
     configure_runtime(cfg)
     if args.single_person:
         cfg['runtime']['primary_person_only'] = True
+    if args.no_age_filter:
+        cfg.setdefault('age_group', {})['enabled'] = False
+    if args.max_people is not None:
+        if not 1 <= args.max_people <= 10:
+            raise SystemExit('--max-people must be between 1 and 10')
+        cfg['runtime']['max_people'] = args.max_people
     if args.accurate:
         cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
     demo = RuntimeDemo(cfg, models)
+    url, token = args.notify_url, os.environ.get("CHILDSAFE_NOTIFY_TOKEN", "")
+    if url and not token:
+        raise SystemExit("Set CHILDSAFE_NOTIFY_TOKEN to the service's ALERT_TOKEN (docs/phone_alerts.md).")
+    if args.remember_phone:
+        if not url:
+            raise SystemExit("--remember-phone needs --notify-url and CHILDSAFE_NOTIFY_TOKEN once.")
+        save_settings(url, token)
+        print("phone alert settings saved on this machine; next time just run the demo")
+    if not url:
+        url, token = load_settings()      # saved earlier with --remember-phone
+    if url and not args.no_phone:
+        demo.notifier = PhoneNotifier(url, token)
+        print(f"phone alerts: {url}")
     print(f"open http://127.0.0.1:{args.port}")
     try:
         uvicorn.run(create_app(demo), host="127.0.0.1", port=args.port, log_level="warning")

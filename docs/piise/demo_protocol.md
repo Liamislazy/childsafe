@@ -27,6 +27,37 @@ Không dùng video trẻ hoặc gây/diễn bằng cách nín thở, nghẹn.
 Không dựng cảnh hoặc đổi nhãn chỉ để demo có màu đỏ. Nếu vật không được tìm thấy,
 trình bày đúng thất bại và phân biệt lỗi detector, mốc, classifier, tốc độ hoặc luật.
 
+## Mô phỏng cảnh báo bằng phím tắt (khi không được mang dao/kéo)
+
+Trang web demo có chế độ mô phỏng để cho giám khảo xem giao diện cảnh báo trông thế nào.
+Nhấn `Alt+H` để xem bảng phím; chạy được cả khi camera tắt.
+
+| Phím | Cảnh | Mức hiển thị |
+|---|---|---|
+| `Alt+Q` | Dao trên tay | NGUY CƠ CAO |
+| `Alt+W` | Kéo trên tay | NGUY CƠ CAO |
+| `Alt+E` | Đồ ăn gần miệng (không kêu, không gửi điện thoại; hệ thống thật vẫn báo CẦN CHÚ Ý) | AN TOÀN |
+| `Alt+T` | Vật chưa rõ gần miệng; để yên 5 giây thì leo thang thành báo khẩn | CẦN CHÚ Ý → báo khẩn |
+| `Alt+Y` / `Esc` | Tắt mô phỏng, quay lại kết quả thật | |
+| `Alt+P` | Bật/tắt gửi bản mô phỏng tới điện thoại | |
+
+Vàng và đỏ khác nhau ở mức gấp, không phải ở chỗ có báo hay không: vàng vẫn tới điện thoại
+(rung 3 nhịp ngắn, nằm trên màn hình tới khi bấm; app Android dùng âm thông báo thường), đỏ dùng
+chuông báo thức và rung dài. Vàng kéo dài quá `phone_alerts.caution_escalate_s` (5 giây, chưa hiệu
+chỉnh) được gửi thêm một lần như đỏ; mức ghi trong số liệu vẫn là vàng. Bữa ăn (đồ ăn gần miệng,
+cầm nĩa), tay che miệng và tay gần mặt không có vật không leo thang.
+
+- Khi camera bật, tên vật của cảnh (dao, kéo…) được gắn lên khung và viền của vật thật mà camera
+  thấy gần miệng nhất, nên chữ đi theo đạo cụ đang cầm. Không thấy vật nào thì vẽ một khung giả
+  vào tay (hoặc cạnh miệng) của người thật trong khung.
+- Bản demo này (repo riêng) **không hiện chữ MÔ PHỎNG** trên màn hình hay điện thoại.
+  Người trình bày nói rõ với giáo viên đây là mô phỏng giao diện, không phải model nhận ra vật.
+- Lý do và hướng dẫn hiển thị lấy đúng câu của cảnh báo thật (`src/childsafe/web/simulation.py`).
+- Cảnh mô phỏng không đi qua bộ xử lý cảnh báo, không ghi vào `camera_session.csv`,
+  nhãn hay thời gian chờ của cảnh báo điện thoại thật. Điện thoại nhận tối đa một bản
+  mô phỏng mỗi 5 giây.
+- Không dùng phiên có mô phỏng làm bằng chứng hiệu năng; phần đo thật vẫn theo mục dưới.
+
 ## Đánh giá khác với trình diễn
 
 Thu dev để xem lỗi; chốt cấu hình rồi thu test mới bằng người/phiên độc lập theo

@@ -13,11 +13,16 @@ from dataclasses import dataclass, fields
 
 from childsafe.alerts.temporal import Hysteresis, TimeWindow
 from childsafe.alerts.observation import observation, image_observation
-from childsafe.alerts.hazards import assess_hazard, detector_hazard, strong_detector_category
+from childsafe.alerts.hazards import assess_hazard, detector_hazard, food_category, strong_detector_category
 from childsafe.vision.smoothing import EMA, NoFilter, make_filter
 
 NORMAL, CAUTION, DANGER = 0, 1, 2
 LEVEL_NAMES = {NORMAL: "normal", CAUTION: "caution", DANGER: "danger"}
+# CAUTION reasons that come from a held object at the mouth; only these can be renamed to eating.
+MOUTH_CAUTION_REASONS = {'unsafe object near mouth', 'uncertain object near mouth', 'none object near mouth',
+                         'object near mouth; category does not establish safety', 'safe object at mouth for long',
+                         'possible held object near mouth; localization uncertain',
+                         'caution held: object was just at the mouth'}
 
 
 @dataclass
@@ -45,6 +50,26 @@ class Components:
 
 def _isnan(x) -> bool:
     return x is None or (isinstance(x, float) and math.isnan(x))
+
+
+def _label(x) -> str:
+    """A held-object label; an empty CSV cell is read back as NaN, which must not count as one."""
+    return x if isinstance(x, str) else ''
+
+
+def _held_vote(frames: deque, t: float, label: str, confident: bool, rc: dict) -> bool:
+    """Vote over rules.held_sharp_window_s: at least two confident frames, at least half of the
+    frames, spanning held_sharp_danger_s. YOLO's label for one held object flickers between frames.
+    Its own frame-gap limit: this is not a dwell at the mouth, and with YOLO11m frames arrive about
+    0.3 s apart (more than temporal.max_gap_s), which used to clear the vote every frame."""
+    if frames and not 0 < t - frames[-1][0] <= rc.get('held_sharp_max_gap_s', .5):
+        frames.clear()
+    frames.append((t, label if confident else ''))
+    while t - frames[0][0] > rc.get('held_sharp_window_s', .6):
+        frames.popleft()
+    hits = [ts for ts, hit in frames if hit]
+    return (len(hits) >= 2 and 2 * len(hits) >= len(frames)
+            and hits[-1] - hits[0] >= rc.get('held_sharp_danger_s', .2) - 1e-9)
 
 
 class AlertProcessor:
@@ -90,6 +115,7 @@ class AlertProcessor:
         self.last_classify_t = None
         if not keep_held_sharp or not hasattr(self, 'sharp_frames'):
             self.sharp_frames = deque()   # (t, confident knife/scissors label or '') over rules.held_sharp_window_s
+            self.caution_frames = deque()  # the same for a held fork (rules.held_caution_labels)
 
     # ---- D2 cascade -------------------------------------------------------------------
     def wants_classification(self, f: dict) -> bool:
@@ -112,7 +138,8 @@ class AlertProcessor:
             # Keep the knife vote only when the hand merely switched objects and still holds a knife
             # or scissors; a knife replaced by a spoon (or a new person) starts from nothing.
             self.reset(keep_held_sharp=f.get('object_switched', False) and not f.get('person_reset', False)
-                       and not f.get('association_ambiguous', False) and bool(f.get('held_sharp_label')))
+                       and not f.get('association_ambiguous', False)
+                       and bool(_label(f.get('held_sharp_label')) or _label(f.get('held_caution_label'))))
         t = f["t"]
         tc, sc, rc = self.cfg["temporal"], self.cfg["smoothing"], self.cfg["rules"]
         self.frame += 1
@@ -156,7 +183,8 @@ class AlertProcessor:
         d_raw = f.get(f"d_{self.norm}")
         if modern:
             d_raw = math.nan
-            if object_present and f.get('hand_ok',False) and f.get('detector_ok',False):
+            if (object_present and (f.get('hand_ok',False) or f.get('mouth_claimed',False))
+                    and f.get('detector_ok',False)):
                 d_raw = f.get('object_d_relative') if f.get('proximity_evidence',False) else candidate_d
         if not visible or (modern and f.get('association_ambiguous')):
             d_raw = math.nan
@@ -252,6 +280,13 @@ class AlertProcessor:
             detected_hazard is not None or (status == 'unsafe' and
             (not modern or hazard.status == 'known_hazard') and p_unsafe >= rc['p_unsafe_danger'])))
 
+        food = food_category(f, obj_class, class_conf, status, self.cfg) if modern and self.c.object_gate else ''
+        # rules.any_object_danger (product decision 2026-12-05): any held object that is not food is
+        # DANGER at the mouth, with the same evidence as a knife: a reliable visible mask, near the
+        # mouth for dwell_danger_s. A box-only / uncertain localization still only reaches CAUTION.
+        any_object = bool(modern and self.c.object_gate and rc.get('any_object_danger', False)
+                          and object_present and not food)
+
         # ---- D3 alert matrix ------------------------------------------------------------
         level, reason = NORMAL, ""
         if near:
@@ -259,6 +294,8 @@ class AlertProcessor:
                     and (not modern or f.get('proximity_evidence', False))):
                 level, reason = DANGER, ("detected hazard near mouth in image" if hazard_source == 'detector'
                                          else "unsafe object near mouth in image")
+            elif any_object and dwell >= rc['dwell_danger_s'] and f.get('proximity_evidence', False):
+                level, reason = DANGER, 'non-food object near mouth'
             elif status in ("unsafe", "uncertain", "none"):
                 level, reason = CAUTION, f"{status} object near mouth"
             elif modern:
@@ -269,7 +306,7 @@ class AlertProcessor:
               and d < self.cfg["cascade"]["d_far"]):
             level, reason = CAUTION, "unsafe object approaching"
         candidate_active = (modern and valid and visible and not f.get('association_ambiguous',False)
-                and f.get('hand_ok',False) and f.get('detector_ok',False)
+                and (f.get('hand_ok',False) or f.get('mouth_claimed',False)) and f.get('detector_ok',False)
                 and object_present and not _isnan(candidate_d) and candidate_d <= tc['d_enter'])
         candidate_ready = self.candidate_vote(t,candidate_active)
         renew_existing = bool(modern and self.event_active and self.last_alert_t is not None and candidate_active)
@@ -308,30 +345,32 @@ class AlertProcessor:
         # flickers between frames (knife/fork/spoon), so DANGER is a vote over held_sharp_window_s:
         # at least two confident knife/scissors frames, at least half of the frames, spanning
         # held_sharp_danger_s. A weaker detection raises CAUTION.
-        sharp_label = (f.get('held_sharp_label', '') if modern and valid
-                       and not f.get('association_ambiguous', False) else '')
-        # Its own frame-gap limit: this is not a dwell at the mouth, and with YOLO11m frames arrive
-        # about 0.3 s apart (more than temporal.max_gap_s), which used to clear the vote every frame.
-        if self.sharp_frames and not 0 < t - self.sharp_frames[-1][0] <= rc.get('held_sharp_max_gap_s', .5):
-            self.sharp_frames.clear()
-        self.sharp_frames.append((t, sharp_label if f.get('held_sharp_confident', False) else ''))
-        while t - self.sharp_frames[0][0] > rc.get('held_sharp_window_s', .6):
-            self.sharp_frames.popleft()
-        hits = [(ts, label) for ts, label in self.sharp_frames if label]
-        sharp_in_hand = (len(hits) >= 2 and 2 * len(hits) >= len(self.sharp_frames)
-                         and hits[-1][0] - hits[0][0] >= rc.get('held_sharp_danger_s', .2) - 1e-9)
+        usable = modern and valid and not f.get('association_ambiguous', False)
+        sharp_label = _label(f.get('held_sharp_label')) if usable else ''
+        sharp_in_hand = _held_vote(self.sharp_frames, t, sharp_label, f.get('held_sharp_confident', False), rc)
+        # A fork in the hand (rules.held_caution_labels) gets the same vote but only CAUTION.
+        fork_label = _label(f.get('held_caution_label')) if usable else ''
+        fork_in_hand = _held_vote(self.caution_frames, t, fork_label, f.get('held_caution_confident', False), rc)
         # YOLO confuses the two (a held knife came back as 'scissors'), so the reason names both.
         if sharp_in_hand:
             level, reason = DANGER, 'knife or scissors held in hand'
         elif sharp_label and level < CAUTION:
             level, reason = CAUTION, 'possible knife or scissors in hand'
+        elif fork_in_hand and level < CAUTION:
+            level, reason = CAUTION, f'{fork_label or "fork"} held in hand'
+        # Food at the mouth (food.*) stays CAUTION on screen, since food is a common choking cause,
+        # but is named as eating so the page and phones can treat a meal differently. DANGER and the
+        # knife/scissors/fork-in-hand reasons are never renamed.
+        eating = bool(food and level == CAUTION and reason in MOUTH_CAUTION_REASONS and detected_hazard is None)
+        if eating:
+            reason = 'food near mouth'
         end_reason = ''
         if self.event_active and not (held or caution_held):
             if not f.get('source_ok', True):
                 end_reason = 'source_disconnected'
             elif f.get('person_left', False):
                 end_reason = 'person_left_frame'
-            elif not sharp_in_hand and (not visible or f.get('association_ambiguous', False)
+            elif not (sharp_in_hand or fork_in_hand) and (not visible or f.get('association_ambiguous', False)
                                         or (modern and not object_present)
                                         or (self.event_reliable and missing_evidence)):
                 end_reason = 'observation_lost'
@@ -371,4 +410,5 @@ class AlertProcessor:
                 'hazard_source':hazard_source,
                 'hazard_policy_version':hazard.policy_version if modern else 'legacy-dataset-v1',
                 'last_evidence_t': self.last_evidence_t, 'held': held or caution_held, 'end_reason': end_reason,
+                'food': food, 'eating': eating,
                 'green': level == NORMAL and quality == 'observable'}

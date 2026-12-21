@@ -1,24 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ChildSafe Demo</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<!-- Offline (e.g. at a fair) the page falls back to Windows' Bahnschrift and Segoe UI. -->
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Be+Vietnam+Pro:wght@400;600&display=swap&subset=vietnamese" rel="stylesheet">
 <style>
   :root {
-    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --line: #e3e6eb;
-    --normal: #1f9d55; --caution: #d98a00; --danger: #d33a2c; --accent: #3b6fd8; --chip: #eef1f6;
+    /* Household warning-sign look, shared with the phone page: paper, ink, flat signal colours. */
+    --bg: #f4f1ea; --panel: #fbf9f4; --text: #1e1f1c; --muted: #5f5b53; --line: #d9d3c7;
+    --normal: #2f7d4f; --caution: #e3a21a; --danger: #c62828; --idle: #6e6a62; --accent: #1e1f1c; --chip: #ebe6db;
+    --on-accent: #f4f1ea;
+    --sign: "Barlow Semi Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+    --body: "Be Vietnam Pro", "Segoe UI", Roboto, sans-serif;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #12151b; --panel: #1b2029; --text: #e7eaf0; --muted: #98a2b3; --line: #2b3240;
-            --normal: #34c374; --caution: #f0a92b; --danger: #ef5b4c; --accent: #6d97f0; --chip: #252c38; }
+    :root { --bg: #191a17; --panel: #21221e; --text: #ede8dc; --muted: #a39e92; --line: #36372f;
+            --normal: #3a9563; --idle: #8a857a; --accent: #ede8dc; --chip: #2c2d28; --on-accent: #191a17; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text);
-         font: 14px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+         font: 14px/1.5 var(--body); }
   header { padding: 14px 20px; border-bottom: 1px solid var(--line); display: flex; gap: 16px;
            align-items: center; flex-wrap: wrap; background: var(--panel); }
-  header h1 { font-size: 17px; margin: 0; }
+  header h1 { font: 700 22px/1 var(--sign); letter-spacing: .03em; text-transform: uppercase; margin: 0; }
   .privacy { color: var(--muted); font-size: 12px; }
   .tabs { margin-left: auto; display: flex; gap: 4px; }
   .tabs button { border: 1px solid var(--line); background: var(--panel); color: var(--text);
@@ -27,28 +34,34 @@
   main { padding: 16px 20px; max-width: 1400px; margin: 0 auto; }
   .grid { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 16px; }
   @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
-  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; }
-  .stage { position: relative; width: 100%; background: #000; border-radius: 10px; overflow: hidden;
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 4px; padding: 14px; }
+  .stage { position: relative; width: 100%; background: #000; border-radius: 2px; overflow: hidden;
            aspect-ratio: 4 / 3; }
   .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { transform: scaleX(-1); }
+  .stage.file video { transform: none; }
   .controls { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-top: 12px; }
   .controls label { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
   select, input[type=range] { accent-color: var(--accent); }
   select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; }
-  .btn { border: 0; border-radius: 8px; padding: 8px 14px; cursor: pointer; font-weight: 600;
-         background: var(--accent); color: #fff; }
-  .btn.ghost { background: var(--chip); color: var(--text); }
+  .btn { border: 2px solid var(--accent); border-radius: 4px; padding: 7px 14px; cursor: pointer;
+         font: 700 15px/1.2 var(--sign); letter-spacing: .04em; text-transform: uppercase;
+         background: var(--accent); color: var(--on-accent); }
+  .btn.ghost { background: transparent; color: var(--text); border-color: var(--line); }
+  .btn:focus-visible, summary:focus-visible, select:focus-visible, input:focus-visible { outline: 3px solid var(--caution); outline-offset: 2px; }
+  .btn:disabled { opacity: .45; cursor: default; }
+  a.btn { text-decoration: none; display: inline-block; }
   .stats { color: var(--muted); font-size: 12px; margin-left: auto; }
   .models { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; align-content: start; }
   @media (max-width: 520px) { .models { grid-template-columns: 1fr; } }
   .model h3 { margin: 0 0 2px; font-size: 14px; }
   .model .sub { color: var(--muted); font-size: 11px; margin-bottom: 8px; word-break: break-all; }
-  .level { border-radius: 8px; padding: 10px; color: #fff; font-weight: 700; font-size: 18px;
-           text-align: center; letter-spacing: .04em; background: var(--muted); }
+  .level { border-radius: 2px; padding: 8px 10px; color: #fff; font: 700 18px/1.2 var(--sign);
+           text-align: left; letter-spacing: .05em; text-transform: uppercase; background: var(--idle); }
   .level.normal { background: var(--normal); } .level.caution { background: var(--caution); }
   .level.danger { background: var(--danger); }
-  .level.limited { background: #6b7280; }
+  .level.caution { color: #1e1f1c; }
+  .level.limited, .level.muted { background: var(--idle); }
   .reason { min-height: 1.4em; color: var(--muted); font-size: 12px; text-align: center; margin: 4px 0 8px; }
   .bar { height: 10px; background: var(--chip); border-radius: 6px; overflow: hidden; margin: 4px 0 2px; }
   .bar > div { height: 100%; width: 0; background: var(--danger); transition: width .15s; }
@@ -61,67 +74,184 @@
   .seen { display: flex; gap: 12px; align-items: center; margin-top: 12px; }
   .seen img { width: 96px; height: 96px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); background: var(--chip); }
   .note { color: var(--muted); font-size: 12px; margin-top: 10px; }
+  #runtimeStatus .urgent { color: var(--danger); font-weight: 600; }
+  #runtimeStatus h3 { margin: -14px -14px 10px; padding: 12px 14px; font: 700 22px/1.15 var(--sign);
+                      letter-spacing: .04em; text-transform: uppercase; color: #fff; background: var(--idle); }
+  #runtimeStatus h3.normal { background: var(--normal); } #runtimeStatus h3.danger { background: var(--danger); }
+  #runtimeStatus h3.caution { background: var(--caution); color: #1e1f1c; }
+  .model .head h3 { font: 700 16px/1.2 var(--sign); letter-spacing: .03em; text-transform: uppercase; }
+  .chip { font-family: var(--body); }
+  .facts dd { font-weight: 600; }
+  #runtimeStatus p { margin: 6px 0 0; }
+  .model .head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+  .model .head h3 { margin: 0; }
+  .model .level { font-size: 15px; padding: 5px 10px; }
+  .chip { padding: 1px 8px; border-radius: 10px; font-size: 12px; background: var(--chip); color: var(--muted); white-space: nowrap; }
+  .chip.child { color: var(--text); font-weight: 600; }
+  .action { margin: 8px 0 0; font-size: 13px; }
+  .facts { display: grid; grid-template-columns: auto 1fr; gap: 3px 12px; margin: 10px 0 0; font-size: 13px; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; }
+  details.more { margin-top: 10px; }
+  details.more summary, details.tools summary, #productScope summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  details.more p { margin: 6px 0 0; }
+  details.tools { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 6px 16px; color: var(--muted); font-size: 12px; margin-top: 10px; }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  .legend i.box { border-radius: 2px; border: 1.5px dashed var(--muted); width: 11px; height: 9px; }
+  .inline { flex-direction: row !important; align-items: center; gap: 6px !important; }
   .hidden { display: none; }
   .err { color: var(--danger); font-size: 13px; margin-top: 8px; }
+  dialog#phoneDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+                       padding: 20px; max-width: 380px; width: calc(100% - 32px); }
+  dialog#phoneDialog::backdrop { background: rgba(0,0,0,.45); }
+  dialog#termsDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
+                       padding: 20px; max-width: 460px; width: calc(100% - 32px); }
+  dialog#termsDialog::backdrop { background: rgba(0,0,0,.45); }
+  #termsDialog ul { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+  .privacy a, #termsDialog a { color: inherit; text-decoration: underline; }
+  #termsDialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
+  #phoneQr { display: block; width: 240px; height: 240px; margin: 12px auto; background: #fff; border-radius: 8px; }
+  #phoneDialog ol { padding-left: 20px; margin: 8px 0; font-size: 14px; }
+  #phoneState { font-weight: 600; margin: 8px 0; } #phoneState.ok { color: var(--normal); } #phoneState.bad { color: var(--danger); }
+  #phoneBtn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 6px; }
+  #phoneBtn .dot.ok { background: var(--normal); } #phoneBtn .dot.bad { background: var(--danger); }
+  /* Simulated alerts for the demo (keyboard shortcuts). Never mistaken for a model result. */
+  .simBadge { position: absolute; top: 10px; left: 10px; right: 10px; z-index: 2; width: fit-content; max-width: calc(100% - 20px);
+              background: #111827; color: #fde68a; border: 2px dashed #fde68a; border-radius: 8px;
+              padding: 6px 10px; font-weight: 700; font-size: 13px; letter-spacing: .03em; }
+  #simHelp { position: fixed; right: 16px; bottom: 16px; z-index: 5; width: 340px; max-width: calc(100% - 32px);
+             box-shadow: 0 8px 28px rgba(0,0,0,.25); }
+  #simHelp h2 { font-size: 15px; margin: 0 0 4px; }
+  #simKeys { width: 100%; border-collapse: collapse; font-size: 13px; margin: 8px 0; }
+  #simKeys td { padding: 3px 4px; border-top: 1px solid var(--line); vertical-align: top; }
+  #simKeys tr.on td { background: var(--chip); font-weight: 600; }
+  kbd { display: inline-block; min-width: 22px; text-align: center; padding: 1px 6px; border-radius: 5px;
+        border: 1px solid var(--line); border-bottom-width: 2px; background: var(--chip); font: 600 12px/1.4 ui-monospace, Consolas, monospace; }
 </style>
 </head>
 <body>
 <header>
   <h1>ChildSafe — thử cảnh báo camera</h1>
   <a class="btn ghost" href="/play-area">Chuẩn bị góc chơi</a>
-  <span class="privacy">Xử lý trên máy này; không ghi video. Chỉ tải ảnh kiểm tra khi bạn bấm.</span>
+  <button id="phoneBtn" class="btn ghost" type="button">Điện thoại<span class="dot"></span></button>
+  <span class="privacy">Xử lý trên máy này; không ghi video. Chỉ tải ảnh kiểm tra khi bạn bấm.
+    <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a></span>
 </header>
 
 <main>
   <details class="card" id="productScope">
     <summary>Phạm vi hỗ trợ và cách đọc cảnh báo</summary>
     <p id="scopePurpose" class="note">Hỗ trợ người chăm sóc chú ý khi vật cầm tay tiến sát vùng miệng trên ảnh.</p>
+    <p class="note">Theo dõi từng người, tay, miệng và vùng vật. Tay gần mặt đơn thuần không tạo cảnh báo; vật nghi ngờ gần miệng cần xuất hiện qua thời gian. Bút/đũa/đồng xu chưa có detector riêng; nhãn vật có thể sai. Chỉ thử với đạo cụ an toàn.</p>
     <p id="scopeObjects" class="note"></p>
     <p class="note">Không xác nhận tiếp xúc, nuốt hay nghẹn. Quay lưng hoặc che miệng có thể làm bỏ sót. Nguyên mẫu chưa được kiểm chứng để sử dụng thực tế.</p>
     <p id="activeDetector" class="note"></p>
   </details>
-  <p class="note">Theo dõi từng người, tay, miệng và vùng vật. Tay gần mặt đơn thuần không tạo cảnh báo; vật nghi ngờ gần miệng cần xuất hiện qua thời gian. Bút/đũa/đồng xu chưa có detector riêng; nhãn vật có thể sai. Chỉ thử với đạo cụ an toàn.</p>
   <section id="live" class="grid">
     <div class="card">
       <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
       <div class="controls">
         <button id="startBtn" class="btn">Bật camera</button>
+        <button id="videoBtn" class="btn ghost">Chạy video có sẵn</button>
+        <input id="videoFile" type="file" accept="video/*" hidden>
         <button id="resetBtn" class="btn ghost">Đặt lại cảnh báo</button>
-        <a class="btn ghost" href="/api/session.csv" download="camera_session.csv">Tải số liệu phiên</a>
-        <button id="snapshotBtn" class="btn ghost" disabled>Tải ảnh kiểm tra</button>
-        <span id="snapshotStatus" class="note"></span>
-        <label><input id="sound" type="checkbox" checked> Âm báo khi cần chú ý</label>
-        <button id="testSound" class="btn ghost">Thử âm báo</button>
-        <label>Thử giảm chất lượng ảnh
-          <select id="kind"><option value="">Không</option></select></label>
-        <label>Mức độ <span id="sevVal">0</span>
-          <input id="sev" type="range" min="0" max="5" value="0"></label>
+        <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
       <div id="liveErr" class="err"></div>
-      <div class="controls">
-        <label>Tình huống do người quan sát ghi nhãn
-          <select id="annotationLabel"><option value="non_event">Không có sự kiện nguy cơ</option>
-          <option value="unsafe_mouthing">Đạo cụ nguy hiểm tiến sát vùng miệng</option>
-          <option value="uncertain">Chưa rõ</option></select></label>
-        <button id="annotationStart" class="btn ghost">Đánh dấu bắt đầu</button>
-        <button id="annotationEnd" class="btn ghost">Đánh dấu kết thúc</button>
-        <a class="btn ghost" href="/api/annotations.csv" download="annotations.csv">Tải nhãn độc lập</a>
-        <a class="btn ghost" href="/api/session.json" download="session.json">Tải thông tin phiên</a>
-        <span id="annotationStatus" class="note"></span>
+      <p class="note">Video có sẵn: chỉ dùng video người lớn đóng vai với đạo cụ an toàn, không dùng video trẻ em thật.
+        Video phát ngay trong trình duyệt ở tốc độ thường; máy chỉ nhận từng khung như với camera, không tải video lên mạng và không lưu lại.</p>
+      <div class="legend">
+        <span><i class="box"></i>người</span><span><i style="background:#4fd1ff"></i>tay</span>
+        <span><i style="background:#ff4fd8"></i>miệng</span><span><i style="background:#f0a92b"></i>vật</span>
       </div>
-      <div class="note">Khung người có ID; điểm xanh là tay, hồng là miệng; đường vàng là mask vật. Không thấy tay/miệng/vật sẽ được nêu ở bảng trạng thái. Khoảng cách là tỷ lệ trên ảnh, không phải centimet. Số liệu tọa độ/trạng thái giữ trong RAM; tải xuống trước khi Reset hoặc bật phiên camera mới.</div>
+      <details class="tools">
+        <summary>Công cụ thử nghiệm</summary>
+        <div class="controls">
+          <button id="testSound" class="btn ghost">Thử âm báo</button>
+          <button id="snapshotBtn" class="btn ghost" disabled>Tải ảnh kiểm tra</button>
+          <a class="btn ghost" href="/api/session.csv" download="camera_session.csv">Tải số liệu phiên</a>
+          <a class="btn ghost" href="/api/session.json" download="session.json">Tải thông tin phiên</a>
+          <span id="snapshotStatus" class="note"></span>
+        </div>
+        <div class="controls">
+          <label>Thử giảm chất lượng ảnh
+            <select id="kind"><option value="">Không</option></select></label>
+          <label>Mức độ <span id="sevVal">0</span>
+            <input id="sev" type="range" min="0" max="5" value="0"></label>
+        </div>
+        <div class="controls">
+          <label>Tình huống do người quan sát ghi nhãn
+            <select id="annotationLabel"><option value="non_event">Không có sự kiện nguy cơ</option>
+            <option value="unsafe_mouthing">Đạo cụ nguy hiểm tiến sát vùng miệng</option>
+            <option value="uncertain">Chưa rõ</option></select></label>
+          <button id="annotationStart" class="btn ghost">Đánh dấu bắt đầu</button>
+          <button id="annotationEnd" class="btn ghost">Đánh dấu kết thúc</button>
+          <a class="btn ghost" href="/api/annotations.csv" download="annotations.csv">Tải nhãn độc lập</a>
+          <span id="annotationStatus" class="note"></span>
+        </div>
+        <p class="note">Khoảng cách là tỷ lệ trên ảnh, không phải centimet. Số liệu phiên chỉ nằm trong RAM: tải xuống trước khi đặt lại hoặc bật phiên camera mới.</p>
+      </details>
     </div>
     <div><div id="runtimeStatus" class="card" role="status" aria-live="polite">Camera chưa bật</div><div class="models" id="liveModels"></div></div>
   </section>
 
 </main>
 
+<aside id="simHelp" class="card hidden" aria-label="Phím tắt mô phỏng cảnh báo">
+  <h2>Mô phỏng cảnh báo (cho buổi demo)</h2>
+  <p class="note" style="margin:0">Dùng khi không được mang dao, kéo thật. Bản demo này không hiện chữ mô phỏng trên màn hình; cảnh mô phỏng
+    không phải kết quả của model và không ghi vào số liệu phiên. Chạy được cả khi camera tắt.</p>
+  <table id="simKeys"></table>
+  <label class="note"><input id="simPhone" type="checkbox" checked> Gửi bản mô phỏng tới điện thoại (<kbd>Alt+P</kbd>)</label>
+  <p id="simStatus" class="note" role="status"></p>
+</aside>
+
+<dialog id="termsDialog" aria-labelledby="termsTitle">
+  <h2 id="termsTitle" style="margin:0;font-size:18px">Trước khi bật camera</h2>
+  <ul>
+    <li>ChildSafe là nguyên mẫu nghiên cứu của học sinh, <b>không thay thế người lớn trông trẻ</b>; có thể bỏ sót hoặc báo nhầm.</li>
+    <li>Hình ảnh xử lý ngay trên máy này; <b>không ghi video, không gửi hình</b> đi đâu. Điện thoại chỉ nhận dòng chữ cảnh báo.</li>
+    <li>Chỉ quay người đã đồng ý; với trẻ em cần cha mẹ hoặc người giám hộ đồng ý.</li>
+    <li>Thử nghiệm chỉ dùng đạo cụ an toàn, không dùng dao, kéo thật.</li>
+  </ul>
+  <p class="note">Đọc đầy đủ tại <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a>.
+    Việc đồng ý chỉ lưu trong trình duyệt này.</p>
+  <label class="inline"><input id="termsAgree" type="checkbox"> Tôi đã đọc và đồng ý với điều khoản sử dụng</label>
+  <div class="actions">
+    <button id="termsCancel" class="btn ghost" type="button">Không đồng ý</button>
+    <button id="termsAccept" class="btn" type="button" disabled>Đồng ý và bật camera</button>
+  </div>
+</dialog>
+
+<dialog id="phoneDialog">
+  <h2 style="margin:0;font-size:18px">Nhận cảnh báo trên điện thoại</h2>
+  <div id="phoneOn" class="hidden">
+    <img id="phoneQr" alt="Mã QR ghép điện thoại">
+    <ol>
+      <li>Mở camera điện thoại và quét mã này.</li>
+      <li>Mở link bằng <b>Chrome</b>.</li>
+      <li>Bấm <b>Bật thông báo trên điện thoại này</b> rồi cho phép.</li>
+    </ol>
+    <p id="phoneState" role="status"></p>
+    <p class="note">Điện thoại chỉ nhận chữ (mức, lý do, giờ), không nhận hình ảnh. Mỗi điện thoại quét một lần.</p>
+  </div>
+  <div id="phoneOff" class="hidden">
+    <p class="note">Chưa bật gửi cảnh báo tới điện thoại. Chạy demo kèm <code>--notify-url</code> và biến
+      <code>CHILDSAFE_NOTIFY_TOKEN</code> (xem docs/phone_alerts.md), rồi mở lại mục này.</p>
+  </div>
+  <form method="dialog" style="text-align:right;margin-top:12px"><button class="btn ghost">Đóng</button></form>
+</dialog>
 <script>
 const $ = id => document.getElementById(id);
 let info = null, running = false, starting = false, stream = null, frames = 0, lastFpsT = performance.now();
-let runToken = 0, lastReply = 0, audioContext = null, lastBeep = 0, lastLevel = 0;
+let runToken = 0, lastReply = 0, lastGood = 0, lastShownLevel = 0, audioContext = null, lastBeep = 0, lastLevel = 0;
 let cameraToken = '', sequence = 0, lastSync = 0, lastMediaFrame = -1, latestMediaFrame = -1;
+// Source: the webcam (mirrored, like a mirror) or a local video file chosen by the user (shown as
+// recorded). The file is played by the browser from an object URL; it is never uploaded or saved.
+let fileUrl = '', pendingFile = null;
+const mirrored = () => !fileUrl;
 function observeVideoFrames(v,generation) {
   if (!v.requestVideoFrameCallback) return;
   v.requestVideoFrameCallback((_,metadata)=>{
@@ -182,26 +312,65 @@ async function loadInfo() {
 
 // ---------- live ----------
 const work = document.createElement("canvas");
-async function start() {
+// Terms of use (/terms): the camera starts only after consent to the current version. Consent is
+// stored in this browser only; the terms page can withdraw it.
+const TERMS_KEY = 'childsafe_terms', TERMS_VERSION = '2026-12-06';
+let termsOk = false;    // also remembered for this page when the browser blocks localStorage
+const termsAccepted = () => { try { return termsOk || localStorage.getItem(TERMS_KEY) === TERMS_VERSION; } catch { return termsOk; } };
+function askTerms() {
+  $('termsAgree').checked = false; $('termsAccept').disabled = true;
+  $('termsDialog').showModal();
+}
+$('termsAgree').onchange = () => { $('termsAccept').disabled = !$('termsAgree').checked; };
+$('termsCancel').onclick = () => {
+  $('termsDialog').close();
+  pendingFile = null;
+  $('liveErr').textContent = 'Cần đồng ý điều khoản sử dụng trước khi bật camera.';
+};
+$('termsAccept').onclick = () => {
+  termsOk = true;
+  try { localStorage.setItem(TERMS_KEY, TERMS_VERSION); } catch {}
+  $('termsDialog').close(); $('liveErr').textContent = '';
+  start(pendingFile); pendingFile = null;
+};
+
+async function start(file=null) {
   if (starting) { stop(); return; }
   if (running) { stop(); return; }
+  if (!termsAccepted()) { pendingFile = file; askTerms(); return; }
   starting = true;
-  $('startBtn').textContent='Hủy bật camera';
+  $('startBtn').textContent = file ? 'Dừng video' : 'Hủy bật camera';
+  $('videoBtn').disabled = true;
   const generation = ++runToken;
-  let acquired;
-  try {
-    // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
-    acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-  } catch (e) { if (generation === runToken) { stop(); $("liveErr").textContent = "Không mở được camera: " + e.message; } return; }
-  if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
-  stream = acquired;
+  const v = $("video");
+  if (file) {
+    fileUrl = URL.createObjectURL(file);
+    v.srcObject = null; v.loop = false; v.src = fileUrl;
+    $('video').parentElement.classList.add('file');
+    v.onended = () => {
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent = 'Video đã chạy hết. Tải số liệu phiên trong "Công cụ thử nghiệm" nếu cần.';
+    };
+    v.onerror = () => {
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent = 'Trình duyệt không phát được file này. Thử file .mp4 (H.264) hoặc .webm.';
+    };
+  } else {
+    let acquired;
+    try {
+      // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
+      acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
+    } catch (e) { if (generation === runToken) { stop(); $("liveErr").textContent = "Không mở được camera: " + e.message; } return; }
+    if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
+    stream = acquired;
+    for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
+      if (generation !== runToken) return;
+      stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
+    });
+    v.srcObject = stream;
+  }
   $("liveErr").textContent = "";
-  for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
-    if (generation !== runToken) return;
-    stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
-  });
-  $("video").srcObject = stream;
-  try { await $("video").play(); await cameraClock(false,generation); } catch(e) {
+  try { await v.play(); await cameraClock(false,generation); } catch(e) {
     if (generation === runToken) { stop(); $("liveErr").textContent=e.message; } return;
   }
   if (generation !== runToken) return;
@@ -214,17 +383,24 @@ async function start() {
   starting = false; running = true; lastReply = performance.now(); lastLevel = 0;
   $('snapshotBtn').disabled=false;
   frames = 0; lastFpsT = performance.now();
-  $("startBtn").textContent = "Tắt camera"; loop(runToken);
+  $("startBtn").textContent = fileUrl ? "Dừng video" : "Tắt camera"; loop(runToken);
 }
 function stop() {
   starting = false;
   if (cameraToken) fetch('/api/camera/end?'+new URLSearchParams({token:cameraToken}),{method:'POST'});
   cameraToken = '';
   running = false; runToken++; $("startBtn").textContent = "Bật camera";
-  $('snapshotBtn').disabled=true;
+  $('snapshotBtn').disabled=true; $('videoBtn').disabled=false;
   if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null;
+  if (fileUrl) {
+    const v = $('video'); v.pause(); v.onended = v.onerror = null;
+    v.removeAttribute('src'); v.load(); URL.revokeObjectURL(fileUrl); fileUrl = '';
+    v.parentElement.classList.remove('file');
+  }
   const ctx = $("overlay").getContext("2d"); ctx.clearRect(0, 0, 9999, 9999); $("stats").textContent = "Camera đã tắt";
   $("runtimeStatus").textContent = 'Camera đã tắt'; $("liveModels").replaceChildren();
+  if (sim) renderSim();
 }
 
 async function loop(token) {
@@ -238,7 +414,8 @@ async function loop(token) {
   const captureT = performance.now()/1000; // browser snapshot time, not sensor capture
   work.width = v.videoWidth; work.height = v.videoHeight;
   const wctx = work.getContext("2d");
-  wctx.setTransform(-1, 0, 0, 1, work.width, 0);          // mirror, so overlay matches what the user sees
+  // Camera: mirror, so the overlay matches the mirrored preview. File: as recorded.
+  if (mirrored()) wctx.setTransform(-1, 0, 0, 1, work.width, 0); else wctx.setTransform(1, 0, 0, 1, 0, 0);
   wctx.drawImage(v, 0, 0);
   const blob = await new Promise(r => work.toBlob(r, "image/jpeg", 0.85));
   if (!running || token !== runToken) return;
@@ -250,13 +427,21 @@ async function loop(token) {
     if (!response.ok) throw new Error('HTTP '+response.status);
     const res = await response.json();
     if (!running || token !== runToken) return;
-    if (performance.now()/1000-captureT > info.stale_frame_s) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
+    lastRaw = res;   // the simulation places its object on the latest person seen, even from a late frame
+    // A late or expired frame carries no observation. Within info.display_hold_s of the last good
+    // result keep showing that result instead of clearing the overlay or flashing KHÔNG KẾT LUẬN
+    // (display only: the server's alert state and session rows are unchanged).
+    const late = performance.now()/1000-captureT > info.stale_frame_s || res.expired;
+    // A higher level is never held back.
+    const hold = late && res.level <= lastShownLevel && performance.now()-lastGood < 1000*(info.display_hold_s ?? 0);
+    if (late && !hold) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
     $("liveErr").textContent = "";
     lastReply = performance.now();
-    draw(res);
-    renderRuntime(res);
-    if ($("sound").checked && res.level > 0 && (res.level > lastLevel || res.notify || performance.now()-lastBeep > 3000)) beep(res.level);
-    lastLevel = res.level;
+    const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
+    if (!hold) { lastGood = performance.now(); lastShownLevel = res.level; draw(shown); renderRuntime(shown); }
+    if (!hold && sim) simShownAt = performance.now();
+    if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
+    if (!hold) lastLevel = tone(shown);
     frames++;
     const now = performance.now();
     if (now - lastFpsT > 1000) {
@@ -277,19 +462,27 @@ async function loop(token) {
   setTimeout(() => loop(token),0);
 }
 
+// Red: one high tone. Yellow: two short lower tones, a little louder than before, so it is heard
+// from another room but never mistaken for red. A lasting yellow (escalated) beeps like red.
 function beep(level) {
   if (!audioContext || audioContext.state !== 'running') return;
-  const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
-  oscillator.frequency.value = level === 2 ? 880 : 520;
-  gain.gain.value = .08; oscillator.connect(gain); gain.connect(audioContext.destination);
-  oscillator.start(); oscillator.stop(audioContext.currentTime+.18); lastBeep = performance.now();
+  const tones = level === 2 ? [[880, 0, .18]] : [[520, 0, .12], [520, .2, .12]];
+  for (const [frequency, start, length] of tones) {
+    const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
+    oscillator.frequency.value = frequency;
+    gain.gain.value = level === 2 ? .08 : .12; oscillator.connect(gain); gain.connect(audioContext.destination);
+    oscillator.start(audioContext.currentTime+start); oscillator.stop(audioContext.currentTime+start+length);
+  }
+  lastBeep = performance.now();
 }
+const tone = res => res.escalated && res.level === 1 ? 2 : res.level;
 async function downloadSnapshot() {
   const v=$('video'),generation=runToken;
   if (!running || !v.videoWidth || !v.videoHeight) return;
   const canvas=document.createElement('canvas'); canvas.width=v.videoWidth; canvas.height=v.videoHeight;
   const context=canvas.getContext('2d',{alpha:false});
-  context.setTransform(-1,0,0,1,canvas.width,0); context.drawImage(v,0,0);
+  if (mirrored()) context.setTransform(-1,0,0,1,canvas.width,0);
+  context.drawImage(v,0,0);
   const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
   if (!blob || !running || generation!==runToken) return;
   // Explicit user click only. No overlay/predicted labels, upload, automatic
@@ -307,6 +500,7 @@ async function downloadSnapshot() {
 // export still use the per-frame values.
 const LABEL_WINDOW_MS = 1500, LABEL_SWITCH_SHARE = .6;
 let labelTracks = [];
+const openDetails = {};   // which collapsed sections the user opened (cards are rebuilt every frame)
 const boxIou = (p, q) => { const w = Math.min(p[2],q[2])-Math.max(p[0],q[0]), h = Math.min(p[3],q[3])-Math.max(p[1],q[1]);
   if (w <= 0 || h <= 0) return 0; const area = r => (r[2]-r[0])*(r[3]-r[1]); return w*h/(area(p)+area(q)-w*h); };
 function stableLabel(key, label, now, used, box = null) {
@@ -334,24 +528,42 @@ const CLASSIFIER_KINDS = new Set(['knife', 'fork', 'spoon', 'scissors', 'sports 
 const heldName = (classifierName, yoloLabel) =>
   !yoloLabel || CLASSIFIER_KINDS.has(yoloLabel) ? classifierName : yoloLabel;
 
+// With no risk found, "BÌNH THƯỜNG" is only claimed when the camera actually sees: nobody in view,
+// a person whose face is not found, or an unobservable image all read "KHÔNG KẾT LUẬN" instead.
+// A raised level (CHÚ Ý / NGUY CƠ CAO) always wins. People judged adults (age filter) do not count.
+const personInconclusive = p => p.level === 0 && !p.ignored_adult && (p.face === false || p.image_observation === 'unobservable');
+const frameInconclusive = res => res.level === 0
+  && (!res.people.some(p => !p.ignored_adult) || res.people.some(personInconclusive));
+
 function renderRuntime(res) {
-  const names = ['CHƯA GHI NHẬN NGUY CƠ', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
-  const colors = ['#34c374', '#f0a92b', '#ef5b4c'];
+  const names = ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'];
   const status = $('runtimeStatus');
   status.replaceChildren();
-  // Always show the danger level; observation quality is a separate note (it is never "complete"
-  // while the camera is uncalibrated, which used to hide NORMAL behind a grey badge).
-  // Exception: with no risk found and the mouth/image unobservable, say "inconclusive" instead.
-  const inconclusive = p => p.level === 0 && p.image_observation === 'unobservable';
-  const allInconclusive = res.level === 0 && res.people.length > 0 && res.people.every(inconclusive);
+  const inconclusive = personInconclusive;
+  const allInconclusive = frameInconclusive(res);
   const heading = document.createElement('h3');
-  heading.textContent = allInconclusive ? 'Mức: KHÔNG KẾT LUẬN' : `Mức: ${names[res.level]}`;
-  heading.style.color = res.level === 0 && !res.green ? '#64748b' : colors[res.level]; status.append(heading);
-  if (res.caregiver_action) { const action=document.createElement('p'); action.textContent=res.caregiver_action; status.append(action); }
-  if (!res.green) { const q = document.createElement('p'); q.className = 'note'; q.textContent = 'Quan sát hạn chế: kết quả có thể bỏ sót (xem lý do bên dưới).'; status.append(q); }
-  const summary = document.createElement('p');
-  summary.textContent = `Người: ${res.people.length} · Vật: ${res.objects.length} · Detector: ${res.detector_ok ? 'sẵn sàng' : 'lỗi'} · Classifier: ${res.classifier_ok ? 'sẵn sàng' : 'lỗi'}`; status.append(summary);
-  for (const message of [...res.limitations, res.reason].filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; status.append(p); }
+  heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : res.sim_label || names[res.level];
+  heading.className = allInconclusive || (res.level === 0 && !res.green) ? 'limited' : ['normal', 'caution', 'danger'][res.level];
+  status.append(heading);
+  const line = (text, cls) => { const p = document.createElement('p'); if (cls) p.className = cls; p.textContent = text; return p; };
+  // The server's level-0 advice can say "keep watching" while a face is missing; match the heading.
+  const action = !allInconclusive ? res.caregiver_action
+    : !res.people.some(p => !p.ignored_adult) ? 'Không thấy ai trong khung hình. Chỉnh camera để thấy bé.'
+    : 'Kiểm tra trực tiếp khi cần; điều chỉnh góc nhìn hoặc ánh sáng nếu vùng miệng bị che hay quá nhỏ.';
+  if (action) status.append(line(action));
+  if (res.escalated && res.level === 1)
+    status.append(line(`Dấu hiệu cần chú ý kéo dài quá ${res.escalate_after_s} giây: đã nâng thành báo khẩn`
+                       + (info.phone_alerts ? ' và gửi tới điện thoại.' : '.'), 'urgent'));
+  if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
+  const broken = [!res.detector_ok && 'bộ định vị lỗi', !res.classifier_ok && 'bộ phân loại lỗi'].filter(Boolean);
+  status.append(line([`${res.people.length} người`, `${res.objects.length} vật`, ...broken].join(' · '), 'note'));
+  const limits = [...(res.green ? [] : ['Quan sát hạn chế: kết quả có thể bỏ sót.']), ...res.limitations];
+  if (limits.length) {
+    const more = document.createElement('details'); more.className = 'more';
+    const summary = document.createElement('summary'); summary.textContent = `Giới hạn hiện tại (${limits.length})`;
+    more.append(summary, ...limits.map(m => line(m, 'note'))); status.append(more);
+    more.open = !!openDetails.limits; more.addEventListener('toggle', () => { openDetails.limits = more.open; });
+  }
   $('liveModels').replaceChildren();
   const now = performance.now(), used = new Set();
   for (const person of res.people) {
@@ -362,14 +574,40 @@ function renderRuntime(res) {
     const [className, classStatus] = stableLabel('class'+person.track_id,
       (person.class || 'chưa có')+'|'+person.status, now, used).split('|');
     const card=document.createElement('div'); card.className='card model';
-    const title=document.createElement('h3'); title.textContent=`Người #${person.id}`; card.append(title);
+    const ag = info?.age_group || {};
+    const head=document.createElement('div'); head.className='head';
+    const title=document.createElement('h3'); title.textContent=`Người ${person.id}`;
+    const chip=document.createElement('span'); chip.className='chip'+(person.age_group === 'child' ? ' child' : '');
+    chip.textContent = ag.enabled === false ? 'Không lọc theo tuổi'
+      : {child:'Trẻ em', adult: person.ignored_adult ? 'Người lớn · không báo' : 'Người lớn'}[person.age_group] || 'Chưa rõ tuổi';
+    head.append(title, chip); card.append(head);
     const unseen = inconclusive(person);
     const level=document.createElement('div'); level.className='level '+(unseen ? 'limited' : person.level_name);
-    level.textContent=unseen ? 'KHÔNG KẾT LUẬN · camera không nhìn rõ'
-                             : names[person.level] + (person.green ? '' : ' · quan sát hạn chế');
-    if (person.level===0 && !person.green) { level.style.color='#cbd5e1'; level.style.background='#334155'; }
+    level.textContent=unseen ? (person.face === false ? 'KHÔNG KẾT LUẬN · không thấy mặt' : 'KHÔNG KẾT LUẬN · camera không nhìn rõ')
+                             : (person.sim_label || names[person.level]) + (person.green ? '' : ' · quan sát hạn chế');
+    if (person.level===0 && !person.green) level.classList.add('muted');
     card.append(level);
-    const messages = [person.caregiver_action, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
+    // The overall panel already says what to do; the card says why this person is at this level.
+    const why = person.reason || (person.caregiver_action !== res.caregiver_action ? person.caregiver_action : '');
+    if (why) { const a=document.createElement('p'); a.className='action'; a.textContent=why; card.append(a); }
+    const near = person.d == null ? 'chưa đo được'
+      : person.near ? `có · ${person.dwell.toFixed(1)} s` : `không (${person.d.toFixed(2)})`;
+    const facts = document.createElement('dl'); facts.className = 'facts';
+    // Food or not is decided by the server (food.*); smoothed like the other labels.
+    const kind = stableLabel('food'+person.track_id,
+      !person.object_localized ? '' : person.food ? `đồ ăn (${person.food})` : 'đồ vật khác', now, used);
+    // Food is named "đồ ăn (chuối)" alone; any other held object keeps its name plus "đồ vật khác".
+    const held = kind.startsWith('đồ ăn') ? kind : objectName + (kind ? ` · ${kind}` : '');
+    for (const [k, v] of [['Vật trong tay', held], ['Gần miệng', near],
+                          ['Nhìn thấy', `miệng ${person.mouth_visible ? 'rõ' : 'chưa rõ'} · ${person.hands.length} tay`]]) {
+      const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; facts.append(dt, dd);
+    }
+    card.append(facts);
+    const ageLine = `Tuổi: ${person.age_name || 'chưa rõ tuổi'}${ag.enabled === false ? ' (bộ lọc người lớn đang tắt)' : person.ignored_adult ? ' · không phát cảnh báo' : ''}`
+      + ` · Mặt/thân: ${person.face_body_ratio == null ? 'khung này không đo được' : person.face_body_ratio.toFixed(3)}`
+      + ` · Trung vị ${person.face_body_median == null ? '—' : person.face_body_median.toFixed(3)} qua ${person.age_samples ?? 0}/${ag.min_samples ?? 10} khung`
+      + ` (người lớn ≤ ${ag.adult_max_face_ratio ?? .10}, trẻ em ≥ ${ag.child_min_face_ratio ?? .13})`;
+    const messages = [...person.reasons, ageLine, `Miệng: ${person.mouth_visible ? 'thấy rõ' : 'chưa thấy rõ'} · Tay: ${person.hands.length}`,
       `Chất lượng ảnh: ${{observable:'đủ rõ theo ngưỡng hiện tại',degraded:'hạn chế',unobservable:'không quan sát được'}[person.image_observation] || 'chưa rõ'} · Hiệu chuẩn: ${person.validation_status === 'validated' ? 'đã khai báo' : 'chưa kiểm chứng'} · Phạm vi vật: ${person.object_scope === 'complete' ? 'theo cấu hình' : 'hạn chế'}`,
       `Vật định vị: ${objectName}${yoloGuess && yoloGuess !== objectName ? ` (YOLO đoán: ${yoloGuess})` : ''} · Mask: ${person.mask_reliable ? (person.mask_temporally_stable ? 'ổn định theo gate hiện tại' : 'đang chờ ổn định') : 'chưa đủ'}`,
       `Vị trí nghi ngờ lấy từ: ${{mask:'vùng mask',box:'hộp vật — chỉ cảnh giác'}[person.candidate_localization] || 'chưa đo được'}${person.hand_roi_attempted ? ' · Tìm tay vùng nhỏ: '+(person.hand_roi_error ? 'gặp lỗi' : person.hand_roi_found+' tay') : ''}`,
@@ -377,14 +615,20 @@ function renderRuntime(res) {
       `Nguồn đánh giá loại nguy cơ: ${{detector:'detector độc lập với classifier',classifier:'classifier',conflict:'hai model khác nhau — chỉ cảnh giác',none:'chưa đủ'}[person.hazard_source] || 'chưa đủ'} · Điểm detector: ${person.object_confidence == null ? '—' : person.object_confidence.toFixed(2)} (không phải xác suất nguy hiểm)`,
       `Nguy cơ theo tình huống: ${{known_hazard:'vật thuộc phạm vi cảnh báo đã định nghĩa',context_unknown:'chưa xác định nguy cơ từ loại vật này',unclassified:'chưa đủ thông tin phân loại'}[person.hazard_status] || 'chưa xác định'}`,
       `Tay→miệng: ${person.d_hand == null ? '—' : person.d_hand.toFixed(2)} · Vật→miệng: ${person.d_object == null ? (person.object ? '—' : 'chưa thấy vật') : person.d_object.toFixed(2)} (gần khi < ${(info?.thresholds?.d_enter ?? .35)})`,
-      `Khoảng cách dùng cho cảnh báo: ${{object:'vật',hand:'tay (legacy)',none:'chưa có bằng chứng vị trí vật'}[person.d_source] || 'chưa rõ'} (${person.d == null ? 'chưa đo được' : person.d.toFixed(2)}) · Gần: ${person.near ? 'có' : 'không'} · Dwell: ${person.dwell.toFixed(1)}s`,
-      person.reason, ...person.reasons];
-    for (const message of messages.filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; card.append(p); }
+      `Khoảng cách dùng cho cảnh báo: ${{object:'vật',hand:'tay (legacy)',none:'chưa có bằng chứng vị trí vật'}[person.d_source] || 'chưa rõ'} (${person.d == null ? 'chưa đo được' : person.d.toFixed(2)}) · Gần: ${person.near ? 'có' : 'không'} · Dwell: ${person.dwell.toFixed(1)}s`];
+    const more = document.createElement('details'); more.className = 'more';
+    const summary = document.createElement('summary'); summary.textContent = 'Chi tiết kỹ thuật';
+    more.append(summary);
+    for (const message of messages.filter(Boolean)) { const p=document.createElement('p'); p.className='note'; p.textContent=message; more.append(p); }
+    // Re-render happens every frame: keep a section open once the user opened it.
+    const key = 'more'+person.track_id; more.open = !!openDetails[key];
+    more.addEventListener('toggle', () => { openDetails[key] = more.open; });
+    card.append(more);
     $('liveModels').append(card);
   }
 }
 setInterval(() => {
-  if (running && performance.now()-lastReply > 1500) {
+  if (running && !sim && performance.now()-lastReply > 1500) {
     $('runtimeStatus').textContent='Chưa nhận được kết quả mới — không dùng trạng thái cũ để kết luận an toàn.';
     $('liveModels').replaceChildren();
     $('overlay').getContext('2d').clearRect(0,0,$('overlay').width,$('overlay').height);
@@ -401,7 +645,7 @@ function draw(res) {
   const P = ([x, y]) => [ox + x * s, oy + y * s];
   const worst = res.level;
   const css = LEVEL_COLOR();
-  const col = worst===0 && !res.green ? '#9aa8ba' : css.getPropertyValue(["--normal", "--caution", "--danger"][worst]).trim();
+  const col = css.getPropertyValue(worst===0 && (!res.green || frameInconclusive(res)) ? '--idle' : ["--normal", "--caution", "--danger"][worst]).trim();
   ctx.lineWidth = 3; ctx.strokeStyle = col; ctx.strokeRect(2, 2, st.width - 4, st.height - 4);
   for (const person of res.people) {
   if (person.box) { const [a, b] = [P([person.box[0], person.box[1]]), P([person.box[2], person.box[3]])];
@@ -410,14 +654,17 @@ function draw(res) {
   ctx.fillStyle = "#4fd1ff";
   for (const hand of person.hands) for (const p of hand) { const [x, y] = P(p); ctx.beginPath(); ctx.arc(x, y, 2.5, 0, 7); ctx.fill(); }
   if (person.mouth) { const [x, y] = P(person.mouth); ctx.fillStyle = "#ff4fd8"; ctx.beginPath(); ctx.arc(x, y, 6, 0, 7); ctx.fill(); }
-  if (person.box) { const [x,y]=P(person.box); ctx.fillStyle='#ffffff'; ctx.fillText('ID '+person.id,x,y+15); }
+  if (person.box) { const [x,y]=P(person.box); ctx.fillStyle='#ffffff'; ctx.fillText('ID '+person.id+' · '+(person.age_name || 'chưa rõ tuổi'),x,y+15); }
   }
   // The object held by a person is labelled with our classifier's name when YOLO sees a kind of
   // object the classifier knows (heldName), else with YOLO's label; other boxes keep YOLO's COCO
   // guess. All are smoothed by stableLabel.
   const iou = boxIou, now = performance.now(), used = new Set();
   const held = res.people.filter(p => p.object_box && p.class);
-  const named = (p, yoloLabel) => heldName(p.class + (p.status === 'uncertain' ? ' (chưa chắc)' : ''), yoloLabel);
+  // Food is labelled plainly "đồ ăn", whether held (server's food decision) or just seen by YOLO.
+  const isFood = label => (info?.food_labels || []).includes(label);
+  const named = (p, yoloLabel) => p.food || isFood(yoloLabel) ? 'đồ ăn'
+    : heldName(p.class + (p.status === 'uncertain' ? ' (chưa chắc)' : ''), yoloLabel);
   const box = (b, text, color) => {
     const [a, c] = [P(b), P([b[2], b[3]])];
     ctx.strokeStyle='#f0a92b'; ctx.lineWidth=2; ctx.strokeRect(a[0],a[1],c[0]-a[0],c[1]-a[1]);
@@ -426,6 +673,7 @@ function draw(res) {
   for (const object of res.objects) {
     const owner = held.find(p => iou(p.object_box, object.box) > .8);
     box(object.box, owner ? stableLabel('held', named(owner, object.label), now, used, object.box)
+                          : isFood(object.label) ? stableLabel('yolo', 'đồ ăn', now, used, object.box)
                           : 'YOLO: '+stableLabel('yolo', object.label, now, used, object.box),
         owner ? '#ffffff' : '#f0a92b');
     if (object.mask.length) { ctx.beginPath(); object.mask.forEach((point,i)=>{ const [x,y]=P(point); i ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }); ctx.closePath(); ctx.stroke(); }
@@ -437,11 +685,158 @@ function draw(res) {
 }
 
 
+// ---------- simulated alerts for the demo (keyboard shortcuts) ----------
+// Real knives/scissors cannot be brought to school, so the presenter switches scenes with Alt+Q/W/E/T
+// (Alt+Y or Esc turns it off). A scene replaces what the page shows, using the same reason and action
+// texts as real alerts (from /api/info demo_scenes), with no on-screen label (demo build). It never
+// reaches the alert processor, the session CSV or the real phone quiet times.
+let sim = null, simStart = 0, simEscalated = false, lastRaw = null, simShownAt = 0;
+const simEntry = letter => Object.entries(info?.demo_scenes || {}).find(([, s]) => s.key === letter);
+
+function simulated(res) {
+  const scene = info.demo_scenes[sim];
+  const w = res?.width || 1280, h = res?.height || 720;
+  const base = res || {width: w, height: h, people: [], objects: [], limitations: [], detector_ok: true, classifier_ok: true};
+  // Put the fake object on the real person when there is one: in their hand, or beside their mouth.
+  const real = base.people.find(p => p.mouth) || base.people[0];
+  const mouth = real?.mouth || [w*.5, h*.36];
+  const hand = real?.hands?.find(pts => pts.length);
+  const mean = pts => [pts.reduce((a, p) => a+p[0], 0)/pts.length, pts.reduce((a, p) => a+p[1], 0)/pts.length];
+  const anchor = scene.place === 'mouth' ? [mouth[0]+w*.07, mouth[1]+h*.06]
+               : hand ? mean(hand) : real?.box ? [real.box[2]-w*.05, (real.box[1]+real.box[3])/2+h*.08] : [w*.66, h*.66];
+  // The scene's name (knife, scissors...) goes on the real detected object closest to the mouth, so
+  // the label follows what the presenter actually holds. Only with no object in view is a box made up.
+  const toMouth = b => Math.hypot(Math.max(b[0]-mouth[0], 0, mouth[0]-b[2]), Math.max(b[1]-mouth[1], 0, mouth[1]-b[3]));
+  const nearest = base.objects.reduce((best, o) => !best || toMouth(o.box) < toMouth(best.box) ? o : best, null);
+  const half = [w*.035, h*.11], clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+  const objectBox = nearest ? [...nearest.box]
+    : [clamp(anchor[0]-half[0], 0, w-2*half[0]), clamp(anchor[1]-half[1], 0, h-2*half[1])];
+  if (!nearest) objectBox.push(objectBox[0]+2*half[0], objectBox[1]+2*half[1]);
+  const nearMouth = scene.place === 'mouth', d = nearMouth ? .12 : .8;
+  const person = Object.assign({}, real || {id: 1, track_id: 'mo-phong', box: [w*.3, h*.08, w*.7, h*.98], hands: [],
+                                            mouth, hand_roi_attempted: false}, {
+    level: scene.level, level_name: scene.level_name, sim_label: scene.label, face: true, green: true,
+    caregiver_action: scene.caregiver_action,
+    image_observation: 'observable', mouth_visible: true, validation_status: 'unvalidated', object_scope: 'limited',
+    object_localized: true, object: scene.object || 'vật trong tay', yolo_label: scene.object,
+    class: scene.object || '', status: scene.food ? 'safe' : scene.object ? 'unsafe' : 'uncertain',
+    hazard_status: scene.object && !scene.food ? 'known_hazard' : 'context_unknown', hazard_source: scene.object ? 'detector' : 'none',
+    food: scene.food || '', eating: !!scene.food, ignored_adult: false,
+    age_group: real?.age_group === 'child' ? 'child' : 'unknown', age_name: real?.age_group === 'child' ? 'trẻ em' : 'chưa rõ tuổi',
+    object_confidence: null, mask_reliable: true, mask_temporally_stable: true, candidate_localization: 'mask',
+    object_box: objectBox, d, d_object: d, d_hand: real?.d_hand ?? null, d_source: 'object', near: nearMouth,
+    dwell: (performance.now()-simStart)/1000, notify: false, reason: scene.reason,
+    escalated: simEscalated,
+    reasons: []});
+  const people = real ? base.people.map(p => p === real ? person : p) : [person];
+  const objects = [...base.objects.filter(o => o !== nearest && boxIou(o.box, objectBox) < .3),
+                   {label: scene.object || 'vật chưa rõ', confidence: null, box: objectBox, mask: nearest ? nearest.mask : []}];
+  return Object.assign({}, base, {simulated: true, sim_label: scene.label, people, objects, level: scene.level,
+    level_name: scene.level_name,
+    green: true, observation: 'observable', reason: scene.reason, caregiver_action: scene.caregiver_action, notify: false,
+    escalated: simEscalated, escalate_after_s: info.caution_escalate_s,
+    limitations: [...base.limitations.filter(m => !m.startsWith('Chưa phát hiện người'))]});
+}
+
+// Draws the scene now, on the latest camera result when the camera runs. A slow laptop drops late
+// frames, so the scene must not wait for a fresh one (keys used to seem to work only once).
+function renderSim() {
+  const res = simulated(running ? lastRaw : null); draw(res); renderRuntime(res); simShownAt = performance.now();
+}
+
+function renderSimKeys() {
+  const rows = Object.values(info?.demo_scenes || {}).map(s =>
+    ['Alt+'+s.key, `${s.name} → ${s.label || ['BÌNH THƯỜNG', 'CẦN CHÚ Ý', 'NGUY CƠ CAO'][s.level]}`, s.key]);
+  rows.push(['Alt+Y / Esc', 'Tắt mô phỏng, quay lại kết quả thật', ''], ['Alt+P', 'Bật/tắt gửi tới điện thoại', 'P'],
+            ['Alt+H', 'Ẩn/hiện bảng này', 'H']);
+  $('simKeys').replaceChildren(...rows.map(([key, text, k]) => {
+    const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td');
+    for (const part of key.split(' / ')) { const kb = document.createElement('kbd'); kb.textContent = part; a.append(kb, ' '); }
+    b.textContent = text; tr.append(a, b);
+    if (sim && info.demo_scenes[sim].key === k) tr.className = 'on';
+    return tr;
+  }));
+}
+
+async function simPhone(id, escalated = false) {
+  if (!$('simPhone').checked) { $('simStatus').textContent = 'Không gửi tới điện thoại (đang tắt, Alt+P).'; return; }
+  try {
+    const out = await (await fetch('/api/demo/alert?'+new URLSearchParams({scene: id, escalated}), {method: 'POST'})).json();
+    $('simStatus').textContent = {
+      queued: 'Đã chuyển bản mô phỏng đi gửi tới điện thoại (tiêu đề giống cảnh báo thật).',
+      off: 'Chưa bật cảnh báo điện thoại (chạy kèm --notify-url); chỉ mô phỏng trên màn hình.',
+      safe: 'Cảnh an toàn: không gửi tới điện thoại.',
+      urgent: 'Chú ý kéo dài: đã gửi báo khẩn tới điện thoại.',
+      throttled: `Vừa gửi điện thoại; chờ ${out.retry_s}s rồi nhấn lại để gửi tiếp.`}[out.phone] || out.error || '';
+  } catch (e) { $('simStatus').textContent = 'Không gửi được tới điện thoại: '+e.message; }
+}
+
+function setSim(id) {
+  sim = id; simStart = performance.now(); simEscalated = false; labelTracks = []; lastLevel = 0;
+  renderSimKeys();
+  if (!id) {
+    $('simStatus').textContent = 'Đã tắt mô phỏng.';
+    if (!running) {   // camera off: clear the scene (a live loop redraws real results by itself)
+      $('overlay').getContext('2d').clearRect(0, 0, $('overlay').width, $('overlay').height);
+      $('liveModels').replaceChildren(); $('runtimeStatus').textContent = 'Đã tắt mô phỏng. Camera chưa bật.';
+    }
+    return;
+  }
+  const scene = info.demo_scenes[id];
+  if ($('sound').checked && scene.level > 0) {   // a key press counts as a user gesture, so audio may start here
+    if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    audioContext.resume().then(() => beep(scene.level)).catch(() => {});
+  }
+  simPhone(id);
+  renderSim();
+}
+
+// With the camera off nothing else redraws: keep dwell and the reminder beep going like a live alert.
+// A scene that escalates (like a real lasting CAUTION) does so after caution_escalate_s.
+setInterval(() => {
+  if (!sim) return;
+  const scene = info.demo_scenes[sim];
+  if (scene.escalates && !simEscalated && info.caution_escalate_s > 0
+      && performance.now()-simStart >= info.caution_escalate_s*1000) {
+    simEscalated = true;
+    if ($('sound').checked) beep(2);
+    simPhone(sim, true);
+  }
+  if (running && performance.now()-simShownAt < 400) return;   // the live loop drew it just now
+  renderSim();
+  const level = simEscalated ? 2 : scene.level;
+  if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level);
+}, 500);
+
+document.addEventListener('keydown', e => {
+  if (e.repeat || !info?.demo_scenes || $('phoneDialog').open || $('termsDialog').open) return;
+  if (e.key === 'Escape') { if (sim) { e.preventDefault(); setSim(null); } return; }
+  // Alt + a top-row letter. e.code is the physical key, so a Vietnamese input method (Telex: w -> ư)
+  // or the keyboard layout does not change which scene a key picks. preventDefault keeps the browser
+  // from opening its own Alt menus (Alt+E, Alt+T, Alt+H in some browsers).
+  if (!e.altKey || e.ctrlKey || e.metaKey || e.shiftKey || !e.code.startsWith('Key')) return;
+  const letter = e.code.slice(3);
+  if (letter === 'Y') { e.preventDefault(); if (sim) setSim(null); return; }
+  if (letter === 'H') { e.preventDefault(); $('simHelp').classList.toggle('hidden'); renderSimKeys(); return; }
+  if (letter === 'P') {
+    e.preventDefault();
+    $('simPhone').checked = !$('simPhone').checked;
+    $('simStatus').textContent = $('simPhone').checked ? 'Sẽ gửi bản mô phỏng tới điện thoại.' : 'Không gửi tới điện thoại.';
+    return;
+  }
+  const entry = simEntry(letter);
+  if (entry) { e.preventDefault(); setSim(entry[0]); }
+});
+// Windows moves focus to the browser menu when Alt is released on its own; keep it on the page.
+document.addEventListener('keyup', e => { if (e.key === 'Alt' && info?.demo_scenes) e.preventDefault(); });
+
 // ---------- wiring ----------
 document.addEventListener('visibilitychange',()=>{
   if (document.hidden && (running || starting)) { stop(); $('liveErr').textContent='Camera đã tạm dừng khi tab bị ẩn; bật lại để tạo phiên mới.'; }
 });
-$("startBtn").onclick = start;
+$("startBtn").onclick = () => start();
+$("videoBtn").onclick = () => { if (!running && !starting) { $("videoFile").value = ''; $("videoFile").click(); } };
+$("videoFile").onchange = () => { const file = $("videoFile").files[0]; if (file) start(file); };
 $('snapshotBtn').onclick=downloadSnapshot;
 $("testSound").onclick = async () => {
   if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
@@ -460,6 +855,25 @@ for (const action of ['start','end']) {
 }
 $("sev").oninput = () => $("sevVal").textContent = $("sev").value;
 loadInfo();
+// ---- phone pairing: QR code + live status (polls only while the dialog is open) -----------------
+let phoneTimer = null, phoneQrShown = false;
+async function phoneStatus() {
+  let s;
+  try { s = await (await fetch('/api/phone', {cache: 'no-store'})).json(); } catch { return; }
+  const dot = document.querySelector('#phoneBtn .dot');
+  $('phoneOn').classList.toggle('hidden', !s.enabled); $('phoneOff').classList.toggle('hidden', !!s.enabled);
+  if (!s.enabled) { dot.className = 'dot'; return; }
+  if (s.paired && !phoneQrShown) { $('phoneQr').src = '/api/phone/qr.svg?' + Date.now(); phoneQrShown = true; }
+  const state = $('phoneState');
+  if (s.last_error) { state.textContent = 'Chưa kết nối được dịch vụ cảnh báo: ' + s.last_error; state.className = 'bad'; }
+  else if (!s.paired) { state.textContent = 'Đang kết nối dịch vụ cảnh báo… (lần đầu có thể mất khoảng 1 phút)'; state.className = ''; }
+  else if (s.subscribers) { state.textContent = `Đã ghép ${s.subscribers} điện thoại ✓`; state.className = 'ok'; }
+  else { state.textContent = 'Chưa có điện thoại nào. Quét mã để ghép.'; state.className = ''; }
+  dot.className = 'dot ' + (s.last_error ? 'bad' : s.subscribers ? 'ok' : '');
+}
+$('phoneBtn').onclick = () => { $('phoneDialog').showModal(); phoneStatus(); clearInterval(phoneTimer); phoneTimer = setInterval(phoneStatus, 3000); };
+$('phoneDialog').addEventListener('close', () => clearInterval(phoneTimer));
+phoneStatus();
 </script>
 </body>
 </html>

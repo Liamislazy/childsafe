@@ -100,8 +100,10 @@ open class CameraNodeService: LifecycleService() {
             var openedEngine: CameraEngine?=null
             try {
                 if(!active(current)) return@execute
-                val config=cameraConfig()?:error("Camera not paired")
-                openedPublisher=createPublisher(config)
+                // Unpaired: run and time the analysis on this phone only (CameraStats), sending nothing.
+                // The status line says so, so nobody mistakes it for a protected setup.
+                val config=cameraConfig()
+                openedPublisher=if(config==null) MeasureOnlySink else createPublisher(config)
                 openedEngine=createEngine()
                 if(!active(current)) return@execute
                 publisher=openedPublisher;engine=openedEngine
@@ -163,10 +165,16 @@ open class CameraNodeService: LifecycleService() {
                                     val matrix=Matrix().apply{postRotate(image.imageInfo.rotationDegrees.toFloat())}
                                     Bitmap.createBitmap(original,0,0,original.width,original.height,matrix,true).also{if(it!==original)original.recycle()}
                                 } else original
+                                val engineStart=SystemClock.elapsedRealtime()
                                 val result=engine!!.process(bitmap!!,arrived)
+                                val engineMs=SystemClock.elapsedRealtime()-engineStart
                                 if(!active(current) || epoch!=generation.get()) return@setAnalyzer
                                 CameraData.processingMs=SystemClock.elapsedRealtime()-arrived
                                 CameraData.frameCount++
+                                // Sensor time is only comparable when the camera uses the elapsed-realtime clock;
+                                // an implausible gap means another time base, so it is left out of the stats.
+                                val queueMs=(arrived-image.imageInfo.timestamp/1_000_000).takeIf{it in 0..2000}
+                                CameraStats.add(arrived,engineMs,CameraData.processingMs,queueMs,CameraData.backend)
                                 if(CameraData.processingMs>250) {
                                     engine!!.reset()
                                     CameraData.message="Xử lý quá 250 ms; kết quả này không tạo cảnh báo mới"
@@ -213,6 +221,7 @@ open class CameraNodeService: LifecycleService() {
             CameraData.lastResultElapsed=0;CameraData.result=""
             CameraData.people=0;CameraData.objects=0;CameraData.backend=""
         }
+        CameraStats.finish()   // session timing summary to logcat (ChildSafeStats)
         main.removeCallbacks(watchdog);analysis?.clearAnalyzer();provider?.unbindAll()
         analysis=null;provider=null
         publisher?.close()

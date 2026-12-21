@@ -43,7 +43,7 @@ class CameraActivity: ComponentActivity() {
             if(!visible) return
             val state=try{JSONObject(CameraData.result)}catch(_:Exception){null}
             val age=SystemClock.elapsedRealtime()-CameraData.lastResultElapsed
-            val risk=if(age>2500) "Chưa có kết quả mới" else when(state?.optString("risk")){"danger"->"NGUY CƠ CAO";"caution"->"CẦN CHÚ Ý";else->"Chưa ghi nhận nguy cơ; quan sát có giới hạn"}
+            val risk=if(age>2500) "Chưa có kết quả mới" else when(state?.optString("risk")){"danger"->"NGUY CƠ CAO";"caution"->"CẦN CHÚ Ý";else->"BÌNH THƯỜNG · quan sát có giới hạn"}
             status.text="$risk\n${state?.optString("reason").orEmpty()}\n${CameraData.message}\nXử lý: ${CameraData.processingMs} ms · Người: ${CameraData.people} · Vật: ${CameraData.objects}\n${CameraData.backend}\nĐã xử lý ${CameraData.frameCount} ảnh. Tuổi ảnh đo từ lúc ứng dụng nhận ảnh, không phải độ trễ cảm biến."
             toggle.text=if(CameraData.running) "Tắt máy camera" else "Bật máy camera"
             handler.postDelayed(this,500)
@@ -72,7 +72,10 @@ class CameraActivity: ComponentActivity() {
             else {
                 val needed=mutableListOf(Manifest.permission.CAMERA)
                 if(Build.VERSION.SDK_INT>=33) needed.add(Manifest.permission.POST_NOTIFICATIONS)
-                permission.launch(needed.toTypedArray())
+                val go={ permission.launch(needed.toTypedArray()) }
+                // The camera never starts without consent to the current terms (Terms.kt).
+                if(Terms.accepted(this@CameraActivity)) go()
+                else Terms.ask(this@CameraActivity,go) { status.text="Cần đồng ý điều khoản sử dụng trước khi bật máy camera." }
             }
         }}
         root.addView(toggle)

@@ -150,6 +150,29 @@ hazard_policy:
     marble: small_object
     small_toy_piece: small_object
 
+# Food or something else near the mouth (alerts/hazards.py food_category). Food = YOLO names a
+# food class below, or, only when YOLO gives no label, the ChildSUn crop classifier says 'fruit'.
+# Food near the mouth stays CAUTION on screen with the reason "food near mouth" (food causes many
+# choking cases), but is not sent to phones, so a meal does not buzz every bite. DANGER and
+# knife/scissors/fork-in-hand are never affected. Labels are COCO's food classes; rice, noodles and
+# most Vietnamese dishes are not among them. Confidence values are untuned starting values.
+food:
+  enabled: true
+  detector_labels: [banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza, donut, cake]
+  min_detector_conf: 0.5
+  classifier_classes: [fruit]
+  classifier_min_conf: 0.8
+  notify_phone: false
+
+# Phone alerts. A CAUTION that lasts caution_escalate_s (gaps up to caution_escalate_gap_s do not
+# end it) is sent once more as an urgent DANGER-style alert (alerts/escalation.py); the level shown
+# and logged stays CAUTION. Meals (food at the mouth, a fork in the hand), a hand over the mouth and
+# a hand at the face without an object never escalate. 0 turns escalation off.
+# UNTUNED starting values (2026-12-05): choose on dev sessions, never on the test split.
+phone_alerts:
+  caution_escalate_s: 5.0
+  caution_escalate_gap_s: 1.0
+
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger
   dwell_danger_s: 0.5       # near for at least this long before danger
@@ -172,10 +195,37 @@ rules:                      # D3
   # Frames further apart than this clear the vote. Not temporal.max_gap_s (0.25): that bounds the
   # dwell at the mouth, while YOLO11m (--accurate) runs at about 0.3 s per frame.
   held_sharp_max_gap_s: 0.5
+  # A fork held in a hand anywhere is CAUTION, by the same vote and min_conf as above (product
+  # decision 2026-11-08: forks are common at meals). Near the mouth the mouth rule can make it DANGER.
+  held_caution_labels: [fork]
+  # Product decision 2026-12-05: any held object that is not food (food.*) is DANGER at the mouth,
+  # with the knife rule's evidence (reliable mask, near for dwell_danger_s). Cups, bottles, toys and
+  # phones count as non-food, so drinking or a toy at the mouth also raises DANGER and reaches phones.
+  # False-alarm rate untested. false = only known hazards (knife/fork/scissors...) reach DANGER.
+  any_object_danger: true
+
+# Child/adult guess from body proportions (src/childsafe/vision/age_group.py). A person judged an
+# adult raises no alerts; 'child' and 'unknown' alert as before, so every doubt warns. Ratio =
+# face width / person-box height, counted only for an upright person whose whole body is in view.
+# Thresholds are untuned starting values chosen by reasoning, not measured, and never checked on
+# real children: check them on adult/doll dev sessions. Adult test sessions and the authors' own
+# demo act out a child, so turn this off for them (web_demo.py --no-age-filter).
+age_group:
+  enabled: true
+  ignore_adults: true
+  adult_max_face_ratio: 0.10   # median ratio at or below -> adult
+  child_min_face_ratio: 0.13   # median ratio at or above -> child (between: unknown)
+  edge_margin_frac: 0.02       # box must clear the top and bottom of the image by this fraction
+  min_upright_aspect: 1.6      # box height / width: standing, not sitting or lying
+  min_samples: 10              # usable frames before any decision
+  window: 20                   # median over the last usable frames
 
 runtime:
   cpu_threads: 0            # measured here: forcing 2 was slower; CLI can override per machine
-  max_people: 4
+  # People tracked per frame (each needs its own face+hand landmark pass, so cost grows with it).
+  # Above this count every tracked person is marked ambiguous and nobody can reach DANGER, so a
+  # family scene with adults and children needs room for all of them. CLI: --max-people.
+  max_people: 6
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
   stale_frame_s: 0.25
@@ -207,6 +257,10 @@ detector:
   roi_per_hand: true       # alternate hand+mouth crops; do not combine widely separated hands
   roi_min_px: 192
   roi_max_frame_frac: 0.5   # skip when the crop would cover most of the frame
+  # No hand found (a fist around the object often hides it): zoom on a square around the mouth,
+  # roi_mouth_scale face widths wide, so a small object at the mouth still gets the zoomed pass.
+  roi_mouth_without_hand: true
+  roi_mouth_scale: 2.5
   complete_object_coverage: false # COCO excludes coins/pens; never infer their location
   # Optional locally trained object-only model. Keep the person model above.
   # Never downloaded/selected automatically; no new learned class without weights.
@@ -216,6 +270,13 @@ detector:
 quality:
   calibrated: false
   max_hand_object_ratio: 1.5 # hand-to-object distance / hand extent; no fixed pixel radius
+  # An object no hand claimed but whose box comes within mouth_claim_face_widths of exactly one
+  # person's mouth (and lies mostly in that person's box) is that person's object: the hand was
+  # lost, or it sits in the mouth hands-free. Objects wider than mouth_claim_max_size_face_widths
+  # face widths are not claimed (a shelf or screen behind the head). Untuned starting values.
+  mouth_claim: true
+  mouth_claim_face_widths: 0.35
+  mouth_claim_max_size_face_widths: 2.5
   min_face_px: 40
   min_hand_px: 10
   min_mouth_px: 4
@@ -227,6 +288,10 @@ quality:
   max_brightness: 220
   min_mask_px: 16
   min_mask_conf: 0.6
+  # Hysteresis: the same object that had a reliable mask in the previous frame stays reliable while
+  # its score is >= this (MaskEvidence). UNTUNED starting value (2026-12-06), chosen from one
+  # webcam session where a phone at the mouth scored 0.41-0.85 (median 0.59). null = off.
+  mask_conf_hold: 0.45
   min_mask_in_box: 0.8
   min_mask_component_fraction: 0.8
   mask_stability_s: 0.1

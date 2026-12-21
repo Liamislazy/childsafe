@@ -22,7 +22,7 @@ const url=process.env.CHILDSAFE_TEST_URL || 'http://127.0.0.1:8767';
       }],limitations:[],detector_ok:true,classifier_ok:true});
     });
     const state=await page.locator('#liveModels .level').evaluate(e=>({background:getComputedStyle(e).backgroundColor,text:e.textContent}));
-    if(state.background!=='rgb(51, 65, 85)' || !state.text.includes('quan sát hạn chế'))
+    if(state.background!=='rgb(110, 106, 98)' || !state.text.includes('quan sát hạn chế'))
       throw new Error('Limited observation badge still looks green: '+JSON.stringify(state));
     if(!(await page.locator('#liveModels').textContent()).includes('detector độc lập'))
       throw new Error('Independent detector category source is missing');

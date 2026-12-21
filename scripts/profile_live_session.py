@@ -56,6 +56,8 @@ def main(argv=None):
     if a.seconds<=0 or not a.seconds<3601 or min(a.width,a.height)<=0: p.error('invalid duration or dimensions')
     cfg=load_config(a.config)
     cfg['runtime'].update(width=a.width,height=a.height,max_people=a.max_people,cpu_threads=a.cpu_threads)
+    # Adult volunteers and dolls stand in for a child here, so nobody may be dropped as an adult.
+    cfg.setdefault('age_group',{})['enabled']=False
     configure_runtime(cfg)
     pipe=FramePipeline(cfg,a.ckpt)
     if pipe.classifier is None or not pipe.detector.ok:

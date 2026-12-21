@@ -109,7 +109,7 @@ def main():
     manifest = {"schema_version": 1, "mobile_camera_validated": False,
                 "classifier": export_classifier(args.checkpoint, args.out)}
     cfg = load_config(str(args.config) if args.config else None)
-    manifest["runtime_config"] = {name: cfg[name] for name in ["calibration", "landmarks", "smoothing", "temporal", "rules", "quality", "hazard_policy"]}
+    manifest["runtime_config"] = {name: cfg[name] for name in ["calibration", "landmarks", "smoothing", "temporal", "rules", "quality", "hazard_policy", "phone_alerts"]}
     if args.detector:
         from ultralytics import YOLO
         model = YOLO(str(args.detector))

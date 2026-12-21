@@ -8,11 +8,13 @@ import time
 import cv2
 import numpy as np
 
-from childsafe.alerts.processor import AlertProcessor
+from childsafe.alerts.processor import NORMAL, AlertProcessor
+from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
 from childsafe.vision.elevated import ElevatedQuality, object_proximity
-from childsafe.vision.objects import MaskEvidence, assign_objects, same_object as _same_object, sharp_without_hand
+from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
+                                     sharp_without_hand)
 from childsafe.vision.people import detect_person
 from childsafe.runtime.contracts import PersonState
 
@@ -88,7 +90,20 @@ class FramePipeline:
         return dict(processor=AlertProcessor(self.cfg, self.components), geometry=GeometryExtractor(),
                     landmarks=None, landmark_failed=False, error='', classifier_error='', features={}, object_box=None,
                     quality=ElevatedQuality(self.cfg.get('quality', {})),
-                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s']))
+                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s']),
+                    age=AgeGroupEstimator(self.cfg.get('age_group', {})))
+
+    def _apply_age(self, out, state):
+        """Do not raise alerts for a person judged an adult (age_group.enabled and ignore_adults).
+        The processor keeps its history, so a later 'child' or 'unknown' reading alerts as before.
+        'unknown' and 'child' are never suppressed."""
+        ac = self.cfg.get('age_group', {})
+        group = state['age'].group
+        ignored = bool(ac.get('enabled', False) and ac.get('ignore_adults', True) and group == ADULT)
+        out.update(age_group=group, ignored_adult=ignored)
+        if ignored:
+            out.update(raw_level=out['level'], level=NORMAL, reason='adult; alerts not raised')
+        return out
 
     @staticmethod
     def _clear_classification(state):
@@ -135,7 +150,12 @@ class FramePipeline:
             if self.roi_passes>=budget or (deadline is not None and time.perf_counter()>=deadline):
                 break
             lm = scene.people.get(track.person_id)
-            if track.person_id in ambiguous or lm is None or not lm.hands:
+            if track.person_id in ambiguous or lm is None:
+                continue
+            # No hand found: a fist around an object at the mouth often hides the hand, which is
+            # exactly when the small object needs the zoomed pass. Crop around the mouth instead.
+            mouth_only = not lm.hands
+            if mouth_only and (lm.face is None or not dc.get('roi_mouth_without_hand', True)):
                 continue
             # A full-frame mask already resolves the held object: do not repeat
             # segmentation just to obtain a second view of the same visible pixels.
@@ -169,16 +189,21 @@ class FramePipeline:
                 cursor=cursors.get(track.person_id,0)
                 hands=[hands[order[cursor%len(order)]]]
                 cursors[track.person_id]=cursor+1; self._roi_hand_cursors=cursors
-            pts = [hd[:, :2] for hd in hands]
-            if lm.face is not None:
-                pts.append(lm.face[[13, 14, 78, 308], :2])
-            pts = np.concatenate(pts)
-            (x0, y0), (x1, y1) = pts.min(0), pts.max(0)
-            side = max(x1 - x0, y1 - y0) * dc.get('roi_scale', 1.8)
+            if mouth_only:
+                from childsafe.vision.geometry import face_measures
+                fm = face_measures(lm.face)
+                (cx, cy), side = fm['mouth'], fm['face_width'] * dc.get('roi_mouth_scale', 2.5)
+            else:
+                pts = [hd[:, :2] for hd in hands]
+                if lm.face is not None:
+                    pts.append(lm.face[[13, 14, 78, 308], :2])
+                pts = np.concatenate(pts)
+                (x0, y0), (x1, y1) = pts.min(0), pts.max(0)
+                side = max(x1 - x0, y1 - y0) * dc.get('roi_scale', 1.8)
+                cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             side = min(max(side, dc.get('roi_min_px', 192)), min(h, w))
             if side * side > dc.get('roi_max_frame_frac', .5) * h * w:
                 continue   # crop would be most of the frame: nothing to gain
-            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
             bx0 = int(min(max(cx - side / 2, 0), w - side)); by0 = int(min(max(cy - side / 2, 0), h - side))
             bx1, by1 = int(bx0 + side), int(by0 + side)
             full_cost=getattr(self,'timings',{}).get('detector_s',0.)
@@ -307,6 +332,7 @@ class FramePipeline:
                 state['quality'] = ElevatedQuality(self.cfg.get('quality', {}))
                 state['mask_evidence'].reset()
                 state['object_box'] = None
+                state['age'].reset()
             if processing_deadline is None or time.perf_counter()<processing_deadline:
                 self._acquire_landmarks(state)
             box = tuple(int(v) for v in track.box)
@@ -343,6 +369,18 @@ class FramePipeline:
                                             rules.get('held_sharp_min_conf', .6)).items():
             if pid not in ambiguous:
                 assigned[pid].extend(objs)
+        # Still unclaimed but touching one person's mouth (hand lost, or nothing in the hands):
+        # that person's object (quality.mouth_claim_*). Evidence gates still apply downstream.
+        qc = self.cfg.get('quality', {})
+        mouth_ids = set()
+        if qc.get('mouth_claim', True):
+            claimed = {id(d) for objs in assigned.values() for d in objs}
+            for pid, objs in object_at_mouth([d for d in scene.objects if id(d) not in claimed], active,
+                                             scene.people, qc.get('mouth_claim_face_widths', .35),
+                                             qc.get('mouth_claim_max_size_face_widths', 2.5)).items():
+                if pid not in ambiguous:
+                    assigned[pid].extend(objs)
+                    mouth_ids.update(id(d) for d in objs)
         outputs, rows = [], []
         active_ids = {p.person_id for p in active}
         for track in active:
@@ -368,12 +406,15 @@ class FramePipeline:
             f.update(hand_roi_attempted=bool(getattr(lm,'hand_roi_attempted',False)),
                      hand_roi_found=int(getattr(lm,'hand_roi_found',0)),
                      hand_roi_error=getattr(lm,'hand_roi_error',''))
+            f.update(state['age'].update(track.box, f.get('face_width', math.nan), h,
+                                         evidence_ok=pid not in ambiguous))
             obj_result = None
             # Landmarks are in original coordinates; quality crops must use that same image.
             f.update(self._timed('quality_s',state['quality'].measure,rgb,lm,f))
             if state['error']:
                 f['quality_reasons'].append('landmark model unavailable')
             objects = assigned[pid]
+            f['mouth_claimed'] = bool(not f.get('hand_ok') and any(id(d) in mouth_ids for d in objects))
             # Knife/scissors linked to this person's hand (rules.held_sharp_*): the processor raises
             # DANGER for a confident one wherever the hand is. Ambiguous ownership never counts.
             rules = self.cfg.get('rules', {})
@@ -384,6 +425,15 @@ class FramePipeline:
             else:
                 f.update(held_sharp_label=sharp.label, held_sharp_conf=sharp.confidence,
                          held_sharp_confident=sharp.confidence >= rules.get('held_sharp_min_conf', .6))
+            # A fork in the hand (rules.held_caution_labels) raises only CAUTION; at the mouth the
+            # mouth rule can still make it DANGER.
+            held = max((d for d in objects if d.label in rules.get('held_caution_labels', [])),
+                       key=lambda d: d.confidence, default=None)
+            if held is None or pid in ambiguous:
+                f.update(held_caution_label='', held_caution_confident=False)
+            else:
+                f.update(held_caution_label=held.label,
+                         held_caution_confident=held.confidence >= rules.get('held_sharp_min_conf', .6))
             obj, proximity = None, None
             if objects:
                 # Select by visible mask proximity, so a long object's tip is not missed.
@@ -468,8 +518,10 @@ class FramePipeline:
                 obj_result = None
                 self._clear_classification(state)
                 state['mask_evidence'].reset()
-            out = state['processor'].step(f, obj_result)
-            f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source')})
+            out = self._apply_age(state['processor'].step(f, obj_result), state)
+            f['ignored_adult'] = out['ignored_adult']
+            f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source',
+                                         'food','eating')})
             out.update(person_id=pid, box=track.box, session_id=self.session_id, visible=True)
             state['box'] = track.box
             f.update({k: obj_result.get(k, math.nan) if obj_result else ('' if k == 'obj_class' else math.nan)
@@ -494,7 +546,7 @@ class FramePipeline:
                      classifier_ok=self.classifier is not None and not state['classifier_error'])
             for column in OBJ_COLUMNS:
                 f[column] = '' if column == 'obj_class' else math.nan
-            out = state['processor'].step(f)
+            out = self._apply_age(state['processor'].step(f), state)
             # held ID: not detected in this frame (kept so a brief miss does not reset its history)
             out.update(person_id=pid, session_id=self.session_id, visible=False, box=state.get('box'))
             rows.append(f)
@@ -515,7 +567,8 @@ class FramePipeline:
             f['other_s'] = max(0.,inference_s-sum(self.timings.values()))
             f['peak_process_memory_bytes'] = memory
         # A later person's work may expire the whole shared source sample.
-        if processing_deadline is not None and time.perf_counter() > processing_deadline:
+        expired = processing_deadline is not None and time.perf_counter() > processing_deadline
+        if expired:
             outputs = []
             for f in rows:
                 f.update(frame_valid=False,mouth_visible=False,face_ok=False,hand_ok=False,
@@ -529,20 +582,31 @@ class FramePipeline:
                         state['processor'].reset()
                     self._clear_classification(state)
                     state['mask_evidence'].reset()
-                    result = state['processor'].step(f)
+                    result = self._apply_age(state['processor'].step(f), state)
                     result.update(person_id=f['person_id'],session_id=self.session_id,
                                   visible=False,box=state.get('box'))
                     outputs.append(result)
-        level = max((o['level'] for o in outputs), default=0)
-        quality = 'unobservable' if not outputs else (
-            'unobservable' if any(o['observation'] == 'unobservable' for o in outputs) else
-            'degraded' if any(o['observation'] == 'degraded' for o in outputs) else 'observable')
-        aggregate = dict(t=t, level=level, reason='; '.join(sorted({o['reason'] for o in outputs if o['reason']})),
-                         observation=quality, green=bool(outputs) and all(o['green'] for o in outputs),
-                         persons=outputs, feature_rows=rows, inference_s=inference_s,
+        # People judged adults are still drawn (persons) but do not count towards the frame's
+        # level or observation: with only adults in view nothing about a child can be concluded.
+        considered = [o for o in outputs if not o.get('ignored_adult')]
+        level = max((o['level'] for o in considered), default=0)
+        quality = 'unobservable' if not considered else (
+            'unobservable' if any(o['observation'] == 'unobservable' for o in considered) else
+            'degraded' if any(o['observation'] == 'degraded' for o in considered) else 'observable')
+        aggregate = dict(t=t, level=level, reason='; '.join(sorted({o['reason'] for o in considered if o['reason']})),
+                         observation=quality, green=bool(considered) and all(o['green'] for o in considered),
+                         persons=outputs, feature_rows=rows, inference_s=inference_s, expired=expired,
                          calibrated=self.cfg.get('quality',{}).get('calibrated',False),
-                         observation_reasons=sorted({r for o in outputs for r in o['observation_reasons']}),
+                         observation_reasons=sorted({r for o in considered for r in o['observation_reasons']}),
                          d=math.nan, near=False, dwell=0., obj_status='none', obj_class='', p_unsafe=math.nan)
+        if outputs and not considered:
+            aggregate['reason'] = 'only adults in view'
+        # Level for phone notifications: a CAUTION that is only someone eating stays on screen but
+        # is not pushed (food.notify_phone false), so a meal does not buzz the phone every bite.
+        quiet_food = not self.cfg.get('food', {}).get('notify_phone', True)
+        phone = [o for o in considered if not (quiet_food and o.get('eating'))]
+        aggregate['notify_level'] = max((o['level'] for o in phone), default=0)
+        aggregate['notify_reason'] = '; '.join(sorted({o['reason'] for o in phone if o['reason']}))
         if not outputs:
             aggregate['reason'] = 'no observable person; detector limited' if not self.detector.ok else 'no observable person'
             # Preserve empty/failed source intervals in replay and coverage denominators.

@@ -29,7 +29,20 @@ REASONS = {
     'frame expired during inference':'Ảnh đã hết hạn trong lúc xử lý',
     'object crop too small for classification':'Vùng vật quá nhỏ để phân loại',
     'landmark model unavailable':'Bộ xác định mốc chưa sẵn sàng',
+    'knife or scissors held in hand':'Đang cầm dao hoặc kéo trên tay',
+    'possible knife or scissors in hand':'Có thể đang cầm dao hoặc kéo',
+    'fork held in hand':'Đang cầm nĩa trên tay',
+    'adult; alerts not raised':'Người lớn: không phát cảnh báo',
+    'only adults in view':'Chỉ thấy người lớn; chưa thấy trẻ để kết luận',
+    'food near mouth':'Bé đang ăn: đồ ăn gần miệng (không gửi điện thoại)',
+    'non-food object near mouth':'Vật không phải đồ ăn ở sát miệng',
 }
+
+FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 'orange':'cam', 'broccoli':'bông cải',
+              'carrot':'cà rốt', 'hot dog':'xúc xích', 'pizza':'pizza', 'donut':'bánh vòng', 'cake':'bánh ngọt',
+              'fruit':'trái cây'}
+
+AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 
 
 def reason_vi(reason):

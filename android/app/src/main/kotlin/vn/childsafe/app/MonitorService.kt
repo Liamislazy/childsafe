@@ -15,6 +15,10 @@ import android.os.SystemClock
 import org.json.JSONObject
 import vn.childsafe.core.*
 
+private const val MONITOR_CHANNEL = "monitor"
+private const val DANGER_CHANNEL = "alert_danger"
+private const val CAUTION_CHANNEL = "alert_caution"
+
 object MonitorData {
     val generation = java.util.concurrent.atomic.AtomicLong()
     @Volatile var cameras: Map<String, Pair<String, MonitorView>> = emptyMap()
@@ -63,7 +67,7 @@ open class MonitorService : Service() {
         }
         if (worker != null) return START_NOT_STICKY
         channels()
-        startForeground(1, notification("Đang theo dõi", "Chờ dữ liệu mới từ máy camera", false))
+        startForeground(1, notification("Đang theo dõi", "Chờ dữ liệu mới từ máy camera", MONITOR_CHANNEL))
         generation = MonitorData.generation.incrementAndGet()
         val current = generation
         markOffline()
@@ -142,19 +146,21 @@ open class MonitorService : Service() {
                                 if(p.getString("kind")=="test") {
                                     if(state.acceptTest(p.getString("event_id"),e.epoch,age,now,bootstrap)) {
                                         getSystemService(NotificationManager::class.java).notify(3,notification("ChildSafe · Thử đường cảnh báo",
-                                            "Tín hiệu thử do người dùng gửi; không phải phát hiện nguy cơ.",true))
+                                            "Tín hiệu thử do người dùng gửi; không phải phát hiện nguy cơ.",DANGER_CHANNEL))
                                     }
                                     continue // Tests never change the real risk or observation state.
                                 }
                                 val observation = Observation.valueOf(p.getString("observation").uppercase())
                                 val value = CameraResult(e.epoch, e.sequence, p.getString("event_id"),
                                     Risk.valueOf(p.getString("risk").uppercase()), observation, p.getString("reason"),
-                                    p.getString("kind") == "alert")
+                                    p.getString("kind") == "alert", p.optBoolean("urgent"))
                                 val view = state.accept(value, camera.optString("epoch"), age, now, bootstrap)
                                 if (view.notify) {
+                                    val red = value.risk == Risk.DANGER || view.urgent
                                     getSystemService(NotificationManager::class.java).notify(id.hashCode(), notification(
-                                        "${camera.getString("name")}: " + if (value.risk == Risk.DANGER) "Nguy cơ cao" else "Cần chú ý",
-                                        "Kiểm tra trực tiếp. ${value.reason.take(160)}", true))
+                                        "${camera.getString("name")}: " + when { value.risk == Risk.DANGER -> "Nguy cơ cao"
+                                            view.urgent -> "Nguy cơ cao · chú ý kéo dài"; else -> "Cần chú ý" },
+                                        "Kiểm tra trực tiếp. ${value.reason.take(160)}", if (red) DANGER_CHANNEL else CAUTION_CHANNEL))
                                 }
                             } catch (_: Exception) {
                                 state.disconnected(now) // Authentication/format failure never becomes green.
@@ -178,7 +184,7 @@ open class MonitorService : Service() {
                     if (stopped || generation != MonitorData.generation.get()) return
                     markOffline()
                     MonitorData.message = if (e is RelayError && e.status == 401) "Quyền truy cập đã hết hoặc bị thu hồi; cần ghép đôi lại" else "Mất kết nối đến dịch vụ truyền cảnh báo"
-                    getSystemService(NotificationManager::class.java).notify(1,notification("ChildSafe · Mất kết nối",MonitorData.message,false))
+                    getSystemService(NotificationManager::class.java).notify(1,notification("ChildSafe · Mất kết nối",MonitorData.message,MONITOR_CHANNEL))
                     try { Thread.sleep(2000) } catch (_: InterruptedException) { return }
                 }
             }
@@ -187,14 +193,25 @@ open class MonitorService : Service() {
         }
     }
 
+    // Red and yellow used to share one alarm channel, so they sounded the same. Android cannot change
+    // a channel's sound once created, hence new IDs and the old "alerts" channel is removed.
     private fun channels() {
         val manager = getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel("monitor", "Trạng thái theo dõi", NotificationManager.IMPORTANCE_LOW))
-        val alerts = NotificationChannel("alerts", "Cảnh báo cần kiểm tra", NotificationManager.IMPORTANCE_HIGH)
-        alerts.enableVibration(true)
-        alerts.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
+        manager.deleteNotificationChannel("alerts")
+        manager.createNotificationChannel(NotificationChannel(MONITOR_CHANNEL, "Trạng thái theo dõi", NotificationManager.IMPORTANCE_LOW))
+        val danger = NotificationChannel(DANGER_CHANNEL, "Nguy cơ cao", NotificationManager.IMPORTANCE_HIGH)
+        danger.enableVibration(true)
+        danger.vibrationPattern = longArrayOf(0, 400, 150, 400, 150, 800)
+        danger.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM),
             AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ALARM).build())
-        manager.createNotificationChannel(alerts)
+        manager.createNotificationChannel(danger)
+        // Yellow: still pops up with sound, but the normal notification sound and three short buzzes.
+        val caution = NotificationChannel(CAUTION_CHANNEL, "Cần chú ý", NotificationManager.IMPORTANCE_HIGH)
+        caution.enableVibration(true)
+        caution.vibrationPattern = longArrayOf(0, 200, 120, 200, 120, 200)
+        caution.setSound(RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION),
+            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_NOTIFICATION).build())
+        manager.createNotificationChannel(caution)
     }
 
     private fun connectionNotice() {
@@ -202,12 +219,13 @@ open class MonitorService : Service() {
         val now=SystemClock.elapsedRealtime()
         val fresh=MonitorData.cameras.values.any{it.second.atTime(now).connection==Connection.FRESH}
         getSystemService(NotificationManager::class.java).notify(1,notification("ChildSafe · Theo dõi",
-            if(fresh) "Đang nhận cập nhật từ máy camera" else "Chưa có kết quả camera mới; cần kiểm tra kết nối và góc nhìn",false))
+            if(fresh) "Đang nhận cập nhật từ máy camera" else "Chưa có kết quả camera mới; cần kiểm tra kết nối và góc nhìn",MONITOR_CHANNEL))
     }
 
-    private fun notification(title: String, text: String, alert: Boolean): Notification {
+    private fun notification(title: String, text: String, channel: String): Notification {
+        val alert = channel != MONITOR_CHANNEL
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-        return Notification.Builder(this, if (alert) "alerts" else "monitor")
+        return Notification.Builder(this, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_alert).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open)
             .setAutoCancel(alert).setOngoing(!alert).setVisibility(Notification.VISIBILITY_PRIVATE).build()

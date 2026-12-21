@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChildSafe — Điều khoản sử dụng</title>
+<style>
+  :root { --bg: #f4f1ea; --panel: #fbf9f4; --text: #1e1f1c; --muted: #5f5b53; --line: #d9d3c7; --danger: #c62828;
+          --sign: "Barlow Semi Condensed", Bahnschrift, "Arial Narrow", sans-serif;
+          --body: "Be Vietnam Pro", "Segoe UI", Roboto, sans-serif; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #191a17; --panel: #21221e; --text: #ede8dc; --muted: #a39e92; --line: #36372f; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.6 var(--body); }
+  main { max-width: 760px; margin: 0 auto; padding: 24px 20px 60px; }
+  h1 { font: 700 28px/1.1 var(--sign); text-transform: uppercase; letter-spacing: .03em; margin: 0 0 4px; }
+  h2 { font: 700 19px/1.2 var(--sign); text-transform: uppercase; letter-spacing: .03em; margin: 28px 0 6px; }
+  .meta { color: var(--muted); font-size: 13px; }
+  .key { border-left: 4px solid var(--danger); background: var(--panel); padding: 10px 14px; margin: 16px 0; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  td, th { border-top: 1px solid var(--line); padding: 5px 6px; text-align: left; vertical-align: top; }
+  a { color: inherit; }
+  .btn { font: 600 14px var(--body); padding: 8px 14px; border-radius: 8px; border: 1px solid var(--line);
+         background: var(--panel); color: var(--text); cursor: pointer; }
+  #consentState { font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>Điều khoản sử dụng ChildSafe</h1>
+<p class="meta">Phiên bản <span id="termsVersion">2026-12-06</span>. Áp dụng cho trang web demo, ứng dụng Android và
+  trang nhận thông báo trên điện thoại.</p>
+
+<div class="key">
+  <b>Điều quan trọng nhất:</b> ChildSafe là nguyên mẫu nghiên cứu của học sinh. Nó <b>không thay thế việc người lớn
+  trông trẻ</b>, có thể bỏ sót nguy hiểm và có thể báo nhầm. Không dựa vào ứng dụng làm biện pháp an toàn duy nhất.
+</div>
+
+<h2>1. ChildSafe là gì</h2>
+<p>Phần mềm thử nghiệm dùng một camera để nhận biết khi vật cầm trên tay (dao, kéo…) ở gần vùng miệng trên ảnh và báo
+  cho người chăm sóc. Đây là dự án nghiên cứu khoa học kỹ thuật của học sinh, không phải sản phẩm thương mại và không
+  phải thiết bị y tế. Hệ thống <b>chưa được kiểm thử trên trẻ em thật</b>; mọi thử nghiệm dùng người lớn tự nguyện,
+  ma-nơ-canh và đạo cụ an toàn.</p>
+
+<h2>2. Giới hạn và trách nhiệm của người dùng</h2>
+<ul>
+  <li>Hệ thống có thể <b>bỏ sót</b> khi vật bị che, phòng tối, trẻ quay lưng hoặc ra khỏi khung hình, và có thể
+    <b>báo nhầm</b> với vật an toàn. Màu xám "không kết luận" nghĩa là camera không nhìn rõ, không phải an toàn.</li>
+  <li>Hệ thống không xác nhận việc nuốt, hóc hay nghẹn. Gặp tình huống khẩn cấp, hãy xử lý trực tiếp và gọi cấp cứu 115.</li>
+  <li>Người dùng chịu trách nhiệm trông trẻ, đặt camera và giữ vật nguy hiểm ngoài tầm với của trẻ.</li>
+  <li>Phần mềm được cung cấp "nguyên trạng" để học tập và nghiên cứu. Nhóm tác giả không bảo đảm phần mềm hoạt động
+    đúng trong mọi tình huống.</li>
+</ul>
+
+<h2>3. Camera và hình ảnh</h2>
+<ul>
+  <li>Camera <b>chỉ bật khi bạn bấm</b> "Bật camera" và tắt khi bạn bấm tắt hoặc chuyển sang tab khác.</li>
+  <li>Hình ảnh được xử lý <b>ngay trên máy</b> chạy ChildSafe. Ứng dụng <b>không ghi video</b> và <b>không gửi hình ảnh</b>
+    ra khỏi máy.</li>
+  <li>Ảnh kiểm tra chỉ được tải về khi bạn bấm "Tải ảnh kiểm tra", và được lưu trên máy của bạn.</li>
+  <li>Hệ thống <b>không nhận dạng danh tính</b>. Nó chỉ đoán "trẻ em" hay "người lớn" từ tỉ lệ cơ thể trong khung hình,
+    để không báo khi người lớn cầm dao. Kết quả đoán này không được lưu lại.</li>
+</ul>
+
+<h2>4. Dữ liệu được ghi lại</h2>
+<ul>
+  <li>Trong lúc chạy, máy giữ <b>số liệu phiên</b> trong bộ nhớ: thời gian, mức cảnh báo, khoảng cách tay/vật tới miệng
+    trên ảnh, tên vật đoán được và mã số tạm thời của từng người. Không có ảnh.</li>
+  <li>Số liệu này chỉ được lưu thành tệp khi bạn bấm "Tải số liệu phiên". Bấm "Đặt lại cảnh báo"
+    lúc camera đang chạy, bật camera một phiên mới, hoặc tắt chương trình đều xóa số liệu
+    phiên trong bộ nhớ.</li>
+  <li>Việc bạn đồng ý với điều khoản này chỉ được lưu trong trình duyệt của bạn, không gửi lên máy chủ.</li>
+</ul>
+
+<h2>5. Cảnh báo trên điện thoại</h2>
+<ul>
+  <li>Khi bạn bật thông báo, máy chạy camera gửi <b>chỉ một dòng chữ</b> (mức cảnh báo, lý do, giờ) tới một dịch vụ
+    trung gian (đang chạy trên Render). Dịch vụ này chuyển thông báo tới điện thoại qua dịch vụ thông báo của trình
+    duyệt (với Chrome là của Google). <b>Không có hình ảnh hay video.</b></li>
+  <li>Dịch vụ trung gian giữ trong bộ nhớ một số cảnh báo gần nhất và địa chỉ nhận thông báo của các điện thoại đã đăng
+    ký. Máy chạy camera giữ một bản sao danh sách đăng ký để khôi phục khi dịch vụ khởi động lại.</li>
+  <li>Ứng dụng Android gửi sự kiện đã <b>mã hóa</b> (AES-256-GCM) qua máy chủ chuyển tiếp; khóa giải mã không gửi cho
+    máy chủ. Không truyền video hay âm thanh.</li>
+  <li>Bạn có thể ngừng nhận bất cứ lúc nào: tắt quyền thông báo của trang trong trình duyệt, hoặc ngắt ghép đôi trong
+    ứng dụng Android.</li>
+</ul>
+
+<h2>6. Quay người khác và trẻ em</h2>
+<ul>
+  <li>Chỉ hướng camera vào người <b>đã đồng ý</b>. Với trẻ em, cần sự đồng ý của cha mẹ hoặc người giám hộ hợp pháp, và
+    tuân thủ pháp luật Việt Nam về bảo vệ dữ liệu cá nhân.</li>
+  <li>Nhóm tác giả <b>không thu thập</b> hình ảnh hay video của trẻ em trong dự án này.</li>
+  <li>Khi thử nghiệm, chỉ dùng đạo cụ mềm, đầu tù, quá lớn để nuốt; không đưa vật vào miệng; không dùng dao, kéo thật.</li>
+</ul>
+
+<h2>7. Mô hình và dữ liệu của bên thứ ba</h2>
+<p>ChildSafe dùng các thành phần sau, mỗi thành phần theo giấy phép của chủ sở hữu:</p>
+<table>
+  <tr><th>Thành phần</th><th>Dùng để</th><th>Giấy phép / điều kiện</th></tr>
+  <tr><td>Ultralytics YOLO11</td><td>Tìm người và vật</td><td>AGPL-3.0</td></tr>
+  <tr><td>Google MediaPipe</td><td>Tìm mặt và tay</td><td>Apache 2.0</td></tr>
+  <tr><td>timm, PyTorch</td><td>Mô hình phân loại vật</td><td>Apache 2.0, BSD</td></tr>
+  <tr><td>Bộ dữ liệu ChildSUn (Kaggle)</td><td>Huấn luyện phân loại vật</td><td>Kaggle ghi "unknown": chỉ dùng cho nghiên cứu
+    phi thương mại, có trích dẫn, không phân phối lại ảnh</td></tr>
+  <tr><td>Open Images V7</td><td>Huấn luyện và kiểm tra thêm</td><td>Nhãn CC BY 4.0; ảnh theo giấy phép ghi kèm từng ảnh</td></tr>
+</table>
+<p>Nhóm tác giả không phân phối lại bộ dữ liệu hay ảnh huấn luyện.</p>
+
+<h2>8. Quyền của bạn</h2>
+<ul>
+  <li>Không đồng ý thì không bật camera; các phần khác của trang vẫn xem được.</li>
+  <li>Rút lại đồng ý bất cứ lúc nào bằng nút dưới đây; lần sau bật camera trang sẽ hỏi lại.</li>
+  <li>Xóa số liệu phiên như mục 4; xóa tệp đã tải về trên máy của bạn; ngừng thông báo như mục 5.</li>
+</ul>
+<p><span id="consentState" role="status"></span></p>
+<p><button id="withdraw" class="btn" type="button">Rút lại đồng ý trên trình duyệt này</button>
+   <a class="btn" href="/">Quay lại trang chính</a></p>
+
+<h2>9. Thay đổi và liên hệ</h2>
+<p>Khi điều khoản thay đổi, số phiên bản ở đầu trang đổi và trang sẽ hỏi bạn đồng ý lại. Mọi câu hỏi về dự án xin gửi
+  qua giáo viên hướng dẫn của nhóm.</p>
+</main>
+<script>
+  // Consent lives only in this browser (localStorage), keyed by the terms version.
+  const KEY = 'childsafe_terms', version = document.getElementById('termsVersion').textContent;
+  const show = () => {
+    const accepted = localStorage.getItem(KEY) === version;
+    document.getElementById('consentState').textContent = accepted
+      ? 'Trình duyệt này đã đồng ý điều khoản phiên bản ' + version + '.'
+      : 'Trình duyệt này chưa đồng ý điều khoản phiên bản hiện tại.';
+    document.getElementById('withdraw').disabled = !accepted;
+  };
+  document.getElementById('withdraw').onclick = () => { localStorage.removeItem(KEY); show(); };
+  show();
+</script>
+</body>
+</html>

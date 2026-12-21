@@ -11,6 +11,29 @@ CROSS = cv2.getStructuringElement(cv2.MORPH_CROSS, (3, 3))
 LAPLACE = np.array([[0, -1, 0], [-1, 4, -1], [0, -1, 0]], np.float32)
 
 
+def mouth_center(lm):
+    """Mean of the four mouth landmarks (two corners, upper and lower lip), in pixels."""
+    if lm is None or getattr(lm, 'face', None) is None:
+        return (math.nan, math.nan)
+    pts = np.asarray(lm.face, float)[MOUTH_POLYGON, :2]
+    return tuple(float(v) for v in pts.mean(0)) if np.isfinite(pts).all() else (math.nan, math.nan)
+
+
+def mask_tip(mask, point):
+    """Visible mask pixel nearest to `point` (the object's end towards the mouth), in pixels.
+
+    Used to match the same physical end of an object across two camera views. It is a measured
+    pixel of the mask, never extrapolated past what the camera sees.
+    """
+    if mask is None or not all(math.isfinite(v) for v in point):
+        return (math.nan, math.nan)
+    ys, xs = np.nonzero(mask)
+    if not len(xs):
+        return (math.nan, math.nan)
+    i = int(np.argmin((xs - point[0]) ** 2 + (ys - point[1]) ** 2))
+    return (float(xs[i]), float(ys[i]))
+
+
 def mask_region_distance(mask, polygon):
     """Minimum distance from visible foreground pixel centers to a convex mouth region.
 
@@ -179,10 +202,12 @@ def object_proximity(detection, lm, f, cfg):
         dominant=float(stats[1:,cv2.CC_STAT_AREA].max())/len(xs)
         geometry_ok=(inside>=cfg.get('min_mask_in_box',.8) and dominant>=cfg.get('min_mask_component_fraction',.8))
     mask_ok=mask_ok and geometry_ok
-    observable = (f.get('mouth_visible',False) and f.get('hand_ok',False) and
+    # mouth_claimed: no hand found, but the object was assigned because it touches this mouth.
+    holder = f.get('hand_ok',False) or f.get('mouth_claimed',False)
+    observable = (f.get('mouth_visible',False) and holder and
                   not f.get('association_ambiguous',False) and
                   'hand too small' not in f.get('quality_reasons',[]))
-    trusted = (mask_ok and f.get('mouth_visible',False) and f.get('hand_ok',False) and
+    trusted = (mask_ok and f.get('mouth_visible',False) and holder and
                not f.get('association_ambiguous',False) and 'hand too small' not in f.get('quality_reasons',[]))
     # Low-confidence localization can request attention, but never supplies
     # confirmed evidence or dwell toward a danger alert.
@@ -196,10 +221,14 @@ def object_proximity(detection, lm, f, cfg):
         box_region_distance(detection.box,lm.face[MOUTH_POLYGON,:2],lm.width,lm.height) if candidate else math.nan)
     candidate_source=('mask' if candidate_mask else 'box') if math.isfinite(candidate_px) else ''
     box=detection.box if detection is not None else (math.nan,)*4
-    return dict(mask_reliable=mask_ok, proximity_evidence=bool(trusted), object_d_px=d_px,
+    mouth = mouth_center(lm) if f.get('mouth_visible', False) else (math.nan, math.nan)
+    tip = mask_tip(mask, mouth) if mask_present and geometry_ok else (math.nan, math.nan)
+    return dict(mask_reliable=mask_ok, mouth_x=mouth[0], mouth_y=mouth[1],
+                object_tip_x=tip[0], object_tip_y=tip[1], proximity_evidence=bool(trusted), object_d_px=d_px,
                 mask_geometry_ok=geometry_ok,
                 object_d_relative=d_px/max(f.get('face_width',1),1) if trusted else math.nan,
                 candidate_object_d_relative=candidate_px/max(f.get('face_width',1),1) if candidate else math.nan,
+                candidate_object_d_px=candidate_px if candidate else math.nan,
                 candidate_localization=candidate_source,
                 object_mask_pixels=int(np.count_nonzero(mask)) if mask is not None else 0,
                 object_box_width_px=box[2]-box[0],object_box_height_px=box[3]-box[1],

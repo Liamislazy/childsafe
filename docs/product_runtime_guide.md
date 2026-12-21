@@ -41,11 +41,43 @@ Dao hoặc kéo mà YOLO gắn với bàn tay một người (độ tin cậy �
 ít nhất hai khung và ít nhất một nửa số khung thấy dao/kéo, kéo dài ≥ 0,2 s) được báo
 **NGUY CƠ CAO** ở bất kỳ vị trí nào, không cần gần miệng (`rules.held_sharp_*`); phát hiện
 yếu hơn chỉ báo cần chú ý. YOLO hay nhầm dao với kéo nên lý do ghi "knife or scissors".
+Nĩa cầm trên tay, cùng cách bỏ phiếu đó, chỉ báo **CHÚ Ý** (`rules.held_caution_labels`), vì
+cầm nĩa khi ăn là bình thường; nĩa gần miệng vẫn có thể thành NGUY HIỂM theo luật vùng miệng.
 Khi tay nắm cán dao, MediaPipe thường không thấy bàn tay (0/113 khung trong một lần thử
 webcam); lúc đó dao/kéo nằm ít nhất một nửa trong khung của đúng một người không có tay
 quan sát được cũng được tính là đang cầm. Vì vậy dao trên bàn nằm trong khung người, khi
 không thấy tay, cũng có thể bị báo. Dao/kéo nằm ngoài khung người không kích hoạt quy tắc
 này. Ngưỡng chưa hiệu chỉnh.
+
+**Trẻ em hay người lớn** (`age_group`, `src/childsafe/vision/age_group.py`): mỗi người được
+đoán theo tỉ lệ bề rộng mặt / chiều cao khung người, chỉ tính khi người đứng thẳng và cả thân
+nằm trong ảnh. Người bị đoán là **người lớn** không phát cảnh báo; **trẻ em** và **chưa rõ tuổi**
+cảnh báo như cũ, nên mọi trường hợp nghi ngờ đều nghiêng về phía báo. Khi chỉ thấy người lớn,
+trạng thái chung là "chỉ thấy người lớn; chưa thấy trẻ để kết luận". Ngưỡng là giá trị khởi đầu
+chọn theo lập luận, chưa đo, chưa từng kiểm tra trên trẻ thật. Khi người lớn đóng vai trẻ (demo
+của nhóm, phiên thử người lớn) phải tắt bằng `--no-age-filter`; `profile_live_session.py` tự tắt.
+
+**Đồ ăn hay đồ vật khác** (`food`, `alerts/hazards.py` `food_category`): vật trong tay là đồ ăn khi
+YOLO gọi tên một lớp đồ ăn của COCO (chuối, táo, bánh mì kẹp, cam, bông cải, cà rốt, xúc xích, pizza,
+bánh vòng, bánh ngọt), hoặc, chỉ khi YOLO không gọi tên gì, khi bộ phân loại ChildSUn nói "fruit".
+Đồ ăn gần miệng vẫn là **CHÚ Ý** trên màn hình (thức ăn là nguyên nhân hóc thường gặp) với lý do
+"Bé đang ăn", nhưng không gửi điện thoại (`food.notify_phone: false`). Không bao giờ áp dụng cho
+NGUY HIỂM hay dao/kéo/nĩa trong tay. Cơm, bún, phở và phần lớn món Việt không có trong danh sách
+COCO nên sẽ hiện là "đồ vật khác". Ngưỡng là giá trị khởi đầu, chưa tinh chỉnh.
+
+**Mọi vật không phải đồ ăn ở sát miệng là NGUY HIỂM** (`rules.any_object_danger: true`, quyết định
+05/12/2026): cùng điều kiện bằng chứng như dao (vùng vật đáng tin, ở gần miệng ≥ 0,5 s). Cốc, chai,
+đồ chơi, điện thoại đều tính là "không phải đồ ăn", nên uống nước hay đưa đồ chơi lên miệng cũng báo
+NGUY HIỂM và gửi điện thoại. Chỉ có khung vật (vị trí chưa chắc) thì vẫn là CHÚ Ý. Số lần báo nhầm
+chưa được đo. Đặt `false` để chỉ các vật nguy hiểm đã định nghĩa (dao, kéo, nĩa…) mới lên NGUY HIỂM.
+
+**Số người tối đa** (`runtime.max_people`, mặc định 6, `--max-people 1..10`): vượt số này thì mọi
+người đang theo dõi bị coi là không rõ danh tính và không ai đạt NGUY HIỂM. Mỗi người thêm một
+lượt tìm mốc mặt và tay mỗi khung, nên khung chậm hơn.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/start_web_demo.ps1 -NoAgeFilter -MaxPeople 6
+```
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts/stop_web_demo.ps1
@@ -206,3 +238,49 @@ Luồng crop theo người nằm trong `vision.people`; IMAGE mode của MediaPi
 giữ tracker nội bộ giữa các người khi tái sử dụng model. Bộ lọc thời gian của dự án
 vẫn riêng theo ID. Cần đo lại chi phí trên camera thật, đặc biệt bốn người. Quy trình
 checklist và ghép export nằm trong `targeted_camera_trials.md`.
+
+## Vật ở sát miệng khi không thấy tay (2026-12-06)
+
+Trước đây vật chỉ được gán cho người khi MediaPipe tìm thấy bàn tay ở gần. Khi
+nắm tay che mất tay, hoặc vật ngậm ở miệng mà tay để chỗ khác, vật bị bỏ qua. Nay:
+
+- `quality.mouth_claim`: một vật chưa có tay nhận, có hộp chạm tới miệng của đúng
+  một người (≤ `mouth_claim_face_widths` bề rộng mặt), nằm phần lớn trong hộp người
+  đó và không to quá `mouth_claim_max_size_face_widths` bề rộng mặt, được gán cho
+  người đó (`mouth_claimed` trong log). Khoảng cách vẫn đo từ mask đến miệng; các
+  cổng mask đáng tin, mask ổn định và dwell giữ nguyên. Hai người cùng gần thì không gán.
+- `detector.roi_mouth_without_hand`: người không thấy tay vẫn được quét phóng to
+  một ô vuông `roi_mouth_scale` bề rộng mặt quanh miệng.
+- `start_web_demo.ps1 -Accurate` chọn YOLO11m-seg khi có GPU CUDA. KHÔNG bật mặc định: trên
+  laptop RTX 3050, một phiên webcam 70 giây (2026-12-06) có khung ~0,22 s và 63% khung quá
+  `runtime.stale_frame_s` (0,25 s) nên bị bỏ; mask vật gần như không bao giờ ổn định
+  (0,5% khung). Đo trên ảnh mẫu: phần detector ~50 ms với s, ~133 ms với m (640×480).
+
+Các giá trị là điểm khởi đầu, CHƯA tinh chỉnh trên dev. Với `rules.any_object_danger`,
+gán thêm vật cũng có thể làm tăng báo động NGUY HIỂM nhầm; chưa đo số báo nhầm/giờ.
+
+## Chớp nháy trên trang demo (2026-12-06)
+
+Phiên webcam 36 giây, 1 người cầm điện thoại ở miệng, YOLO11s: khung ~0,23 s (~4,4 khung/giây),
+21% khung quá `runtime.stale_frame_s` (0,25 s). Hai nguyên nhân chớp:
+
+- Khung quá hạn bị coi là không quan sát được, nên trang nháy KHÔNG KẾT LUẬN (hoặc xoá
+  khung vẽ khi kết quả về muộn). Nay trang giữ kết quả tốt gần nhất tối đa
+  `smoothing.lost_hold_s` (0,8 s, gửi qua `/api/info` là `display_hold_s`). Mức cao hơn
+  không bao giờ bị giữ lại. Chỉ là hiển thị: trạng thái cảnh báo và log trên server không đổi.
+- Điểm YOLO của cùng một vật dao động quanh `min_mask_conf` 0,6 (0,41–0,85, trung vị 0,59),
+  nên mask chỉ đáng tin xen kẽ và chỉ 7% khung có mask ổn định. Nay có `quality.mask_conf_hold`
+  (0,45, CHƯA tinh chỉnh): cùng vật vừa có mask đáng tin ở khung trước thì giữ đáng tin khi
+  điểm ≥ 0,45. Vật mới vẫn cần 0,6. Điều này làm NGUY HIỂM dễ đạt hơn; chưa đo báo nhầm/giờ.
+
+## Chạy video có sẵn trên trang demo (2026-12-06)
+
+Nút **Chạy video có sẵn** cho chọn một file video trên máy. Trình duyệt phát file ở tốc độ
+thường từ một object URL và gửi từng khung qua `/api/frame` giống hệt webcam, nên cùng
+pipeline, cùng giới hạn `stale_frame_s` và cùng cảnh báo (kể cả gửi điện thoại). Video
+không tải lên mạng, không lưu lại; file hiển thị đúng chiều quay (webcam thì lật như gương).
+Chỉ dùng video người lớn đóng vai với đạo cụ an toàn (`docs/ethics.md`).
+
+Vì xử lý theo thời gian thực, số khung được xét bằng tốc độ máy (~4–5 khung/giây trên laptop
+RTX 3050), không phải mọi khung của file. Trong trình duyệt nhúng của ứng dụng Claude, mỗi lần
+nén khung sang JPEG mất ~1 s nên gần như mọi khung quá hạn; hãy dùng Chrome/Edge.
