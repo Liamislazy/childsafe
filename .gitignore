@@ -8,6 +8,7 @@ __pycache__/
 data/raw/
 data/ood/
 data/recordings/
+data/trials/
 models/*.task
 outputs/
 *.pt
