@@ -54,6 +54,8 @@ class FramePipeline:
             self.detector = SupplementalDetector(self.detector, supplemental, self.provenance['detector_sha256'])
             self.detector_selection['supplemental'] = dict(file=supplemental.weights_file,
                 ready=supplemental.ok, classes=supplemental.names, sha256=supplemental.checksum)
+        if detector is None:
+            self.detector_selection['device'] = str(self.detector.device)   # the engine really in use
         if getattr(self.detector, 'checksum', ''):
             self.provenance['detector_sha256'] = self.detector.checksum
         if detector is not None and getattr(detector, 'weights_file', None):

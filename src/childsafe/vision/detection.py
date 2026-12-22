@@ -53,7 +53,7 @@ def describe_selection(dc):
     selected = select_weights(dc)
     requested = dc.get('weights_gpu')
     device = _pick_device(dc.get('device', 'auto'))
-    gpu_device = device not in (None, '', 'auto', 'cpu')
+    gpu_device = device not in (None, '', 'auto', 'cpu', 'intel')
     fallback = bool(gpu_device and requested and str(selected) != str(requested))
     return dict(file=Path(selected).name, device=str(device),
                 gpu_file=Path(requested).name if requested else None,
@@ -74,7 +74,7 @@ class SegmentationDetector:
         self.checksum = ''
         self.confidence = confidence
         self.object_confidence = confidence if object_confidence is None else object_confidence
-        self.device = 'cpu'
+        self.device, self.requested_device = 'cpu', device
         self.imgsz = imgsz
         self.cpu_threads = cpu_threads
         self.weights_file = Path(path).name
@@ -88,6 +88,7 @@ class SegmentationDetector:
             if self.model.task not in ('detect', 'segment'):
                 raise ValueError('expected object detection or segmentation weights')
             self.device = _pick_device(device)
+            self._use_intel_gpu(p)
         except Exception as exc:
             self.error = type(exc).__name__  # never log source credentials or exception URLs
 
@@ -99,10 +100,17 @@ class SegmentationDetector:
         try:
             self._apply_thread_budget()
             # Ultralytics numpy inputs are BGR. retina_masks preserves original resolution.
-            result = self.model.predict(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), conf=min(person_conf, object_conf),
-                                        retina_masks=True, verbose=False,
-                                        device=getattr(self, 'device', 'cpu'),
-                                        imgsz=getattr(self, 'imgsz', 640))[0]
+            bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+            options = dict(conf=min(person_conf, object_conf), retina_masks=True, verbose=False)
+            result = None
+            if getattr(self, 'intel', None) is not None:
+                try:
+                    result = self.intel.predict(bgr, **options)[0]
+                except Exception as exc:         # e.g. a driver fault: finish this frame on PyTorch and stay there
+                    self.intel, self.device, self.intel_error = None, 'cpu', type(exc).__name__
+            if result is None:
+                result = self.model.predict(bgr, device=getattr(self, 'device', 'cpu'),
+                                            imgsz=getattr(self, 'imgsz', 640), **options)[0]
             # Lazy Ultralytics backend initialization overwrites torch CPU threads.
             self._apply_thread_budget()
             detections = []
@@ -124,6 +132,20 @@ class SegmentationDetector:
         except Exception as exc:
             self.error = type(exc).__name__
             return []
+
+    def _use_intel_gpu(self, path):
+        """Without CUDA, prefer the GPU built into Intel processors if scripts/setup_intel_gpu.py has been run."""
+        self.intel, self.intel_error, wanted = None, '', self.device == 'intel'
+        if wanted or (self.device == 'cpu' and self.requested_device in (None, '', 'auto')):
+            self.device = 'cpu'
+            if self.imgsz == 640:
+                try:
+                    from childsafe.vision import intel
+                    self.intel = intel.load(path, self.model.task)
+                except Exception as exc:
+                    self.intel_error = type(exc).__name__
+            if self.intel is not None:
+                self.device = 'intel-gpu'
 
     def _apply_thread_budget(self):
         threads = getattr(self, 'cpu_threads', None)

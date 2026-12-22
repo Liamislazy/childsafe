@@ -10,6 +10,7 @@ data/ood/
 data/recordings/
 data/trials/
 models/*.task
+models/*_intel/
 outputs/
 *.pt
 *.mp4

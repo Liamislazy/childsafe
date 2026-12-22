@@ -11,6 +11,7 @@ Bản nháp do Claude lập từ lịch sử mã nguồn và phiên làm việc.
 | 22/12/2026 | Viết công cụ kiểm hiệu chuẩn, xáo thứ tự lượt, chấm cặp, chấm sự kiện và phiếu 27/12. Mức đạt để trống cho nhóm điền. | |
 | 22/12/2026 | Viết hướng dẫn chạy và bản nháp nhật ký này. | |
 | 22/12/2026 | Tìm phần chạy chậm trên máy yếu giả lập (tắt GPU, 4 nhân tiết kiệm điện). Nạp sẵn model lúc khởi động, chạy song song model mặt và tay, tính độ sáng và độ nét bằng OpenCV. So 22 khung với bản cũ: cảnh báo giống nhau. Thử `channels_last` thấy không nhanh hơn nên bỏ. | |
+| 22/12/2026 | Thêm cách chạy bộ dò trên GPU tích hợp của Intel (OpenVINO), tự quay về PyTorch khi lỗi. So trên 240 ảnh Open Images và 22 khung video. | |
 
 ## Việc AI không làm
 

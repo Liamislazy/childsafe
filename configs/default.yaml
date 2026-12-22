@@ -246,6 +246,7 @@ detector:
   # raise CAUTION. UNTUNED starting value (2026-10-09): validate false alarms per hour on dev sessions.
   object_min_conf: 0.35
   device: auto              # GPU when available (yolo11n-seg ~13 ms on RTX 3050 vs ~72 ms on CPU)
+  # Without CUDA, auto uses the GPU built into Intel processors once scripts/setup_intel_gpu.py has run.
   imgsz: 640
   # Second pass on a square crop around each person's hands + mouth (objects held far from the
   # camera are only a few pixels in the full 640 px frame). ~1 extra detector call per person.
