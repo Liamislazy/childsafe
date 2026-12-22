@@ -127,6 +127,11 @@ cascade:                    # D2
   classify_min_budget_s: 0.04 # skip optional crop classification rather than expire the whole frame
   crop_scale: 2.2           # hand crop = hand bbox * scale
 
+# Object memory: example photos the classifier compares each object with (scripts/build_memory.py,
+# docs/bo_nho_mau.md). Used when the file exists and was built with the same checkpoint; '' = off.
+object_memory:
+  file: outputs/memory/memory.npz
+
 hazard_policy:
   # Explicit scope for high alerts: visible held sharp objects near the mouth in 2D, plus a knife or
   # scissors held in a hand anywhere (rules.held_sharp_*).
