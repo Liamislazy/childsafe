@@ -60,6 +60,7 @@ class FramePipeline:
             self.detector_selection.update(file=detector.weights_file,
                                            device=str(getattr(detector, 'device', 'unknown')),
                                            fallback=False, selection_reason='explicit_detector')
+        real_landmarks = landmark_factory is None
         if landmark_factory is None:
             def landmark_factory():
                 from childsafe.vision.landmarks import LandmarkDetector
@@ -85,6 +86,28 @@ class FramePipeline:
         # and the 0.25 s continuity rule then reset all alert history. Instances are pooled instead:
         # only people tracked in this frame hold one, and released instances are reused.
         self._landmark_pool = []
+        if real_landmarks:
+            self.warm_up(cfg.get('runtime', {}).get('prewarm_people', 2))
+
+    def warm_up(self, people=2):
+        """Load models and run each once now. Otherwise the first person to walk in froze the loop: 5.6 s
+        in a test pinned to four efficiency cores, and every further new person 0.15-0.3 s."""
+        try:
+            while len(self._landmark_pool) < min(people, self.tracker.max_people):
+                self._landmark_pool.append(self.landmark_factory())
+        except Exception:
+            pass                         # reported per person by _acquire_landmarks, as before
+        blank = np.zeros((720, 1280, 3), np.uint8)
+        for lm in self._landmark_pool:
+            lm.detect(blank, 0.)
+        if isinstance(self.detector, SegmentationDetector):
+            self.detector.detect(blank)
+            self.detector.detect(blank[:640, :640])      # the square zoom crop has its own first-run cost
+        if self.classifier is not None and not self.classifier_error:
+            try:
+                self.classifier(blank, (0, 0, 224, 224))
+            except Exception:
+                pass                     # a failing classifier is reported on its first real crop
 
     def _new_state(self) -> PersonState:
         from childsafe.vision.geometry import GeometryExtractor

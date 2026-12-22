@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from pathlib import Path
 import hashlib
 
+import cv2
 import numpy as np
 
 # COCO has no pen class; a held pen comes back as 'toothbrush'. Show that class as 'pen'. It is a
@@ -98,7 +99,7 @@ class SegmentationDetector:
         try:
             self._apply_thread_budget()
             # Ultralytics numpy inputs are BGR. retina_masks preserves original resolution.
-            result = self.model.predict(rgb[:, :, ::-1].copy(), conf=min(person_conf, object_conf),
+            result = self.model.predict(cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), conf=min(person_conf, object_conf),
                                         retina_masks=True, verbose=False,
                                         device=getattr(self, 'device', 'cpu'),
                                         imgsz=getattr(self, 'imgsz', 640))[0]
