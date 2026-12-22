@@ -80,6 +80,11 @@ def test_saved_memory_is_the_same_and_wrong_ones_are_refused(tmp_path, capsys):
     helped = with_memory(net, cfg)
     assert isinstance(helped, MemoryClassifier) and len(helped.memory_sha256) == 64
     assert with_memory(net, {}) is net and with_memory(net, dict(object_memory=dict(file='missing.npz'))) is net
+    net.second_opinion = {'m.pt': {}}                       # learned from everyday photos: worse with a memory
+    assert with_memory(net, cfg) is net and 'does worse' in capsys.readouterr().out
+    cfg['object_memory']['with_everyday_networks'] = True
+    assert isinstance(with_memory(net, cfg), MemoryClassifier)
+    net.second_opinion = None
     memory(checkpoint='other').save(file)
     assert with_memory(net, cfg) is net and 'another network' in capsys.readouterr().out
     for broken in (b'broken', b'PK\x03\x04 cut short'):

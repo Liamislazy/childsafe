@@ -56,9 +56,12 @@ def test_legacy_coverage_is_unknown():
 
 def test_category_confidence_survives_csv_roundtrip(tmp_path):
     rows = [row(i/30) for i in range(60)]
-    for f in rows: f['obj_conf'] = .2
+    for f in rows: f.update(obj_conf=.2, p_unsafe_raw=.6, p_unsafe_cal=.6)     # sure of neither the name nor the danger
     path = tmp_path/'features.csv'
     pd.DataFrame(rows).to_csv(path,index=False)
     out = replay(pd.read_csv(path),load_config())
     assert (out.obj_status == 'uncertain').all()
     assert not (out.level == DANGER).any()
+    for f in rows: f.update(p_unsafe_raw=.9, p_unsafe_cal=.9)                    # "knife or fork": sure of the danger
+    pd.DataFrame(rows).to_csv(path,index=False)
+    assert (replay(pd.read_csv(path),load_config()).obj_status == 'unsafe').all()

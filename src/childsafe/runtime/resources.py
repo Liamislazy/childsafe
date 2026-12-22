@@ -47,3 +47,40 @@ def prefer_speed():
         return bool(priority and unthrottled)
     except (AttributeError, ImportError, OSError):
         return False
+
+
+def processor_speed():
+    """Speed of a busy processor core as a percentage of its rated speed, or None where Windows does not tell.
+    Healthy laptops run well above 100 under load. A weak charger or a quiet fan mode makes the firmware hold the
+    processor far below it, which slows every frame (seen on the demo laptop on 23/12/2026: 64%)."""
+    if sys.platform != 'win32':
+        return None
+    import ctypes
+    import time
+    from ctypes import wintypes
+
+    class Value(ctypes.Structure):
+        _fields_ = [('status', wintypes.DWORD), ('number', ctypes.c_double)]
+    pdh, kernel = ctypes.WinDLL('pdh'), ctypes.WinDLL('kernel32')
+    kernel.GetCurrentThread.restype = ctypes.c_void_p
+    kernel.SetThreadAffinityMask.argtypes, kernel.SetThreadAffinityMask.restype = [ctypes.c_void_p, ctypes.c_size_t], ctypes.c_size_t
+    query, counter, value = ctypes.c_void_p(), ctypes.c_void_p(), Value()
+    if pdh.PdhOpenQueryW(None, None, ctypes.byref(query)):
+        return None
+    before = kernel.SetThreadAffinityMask(kernel.GetCurrentThread(), 1)      # keep core 0 busy and look at core 0
+    try:
+        if pdh.PdhAddEnglishCounterW(query, r'\Processor Information(0,0)\% Processor Performance', None, ctypes.byref(counter)):
+            return None
+        for _ in range(2):
+            pdh.PdhCollectQueryData(query)
+            end = time.perf_counter() + .3
+            while time.perf_counter() < end:
+                pass
+        pdh.PdhCollectQueryData(query)
+        if pdh.PdhGetFormattedCounterValue(counter, 0x200, None, ctypes.byref(value)):
+            return None
+        return value.number
+    finally:
+        if before:
+            kernel.SetThreadAffinityMask(kernel.GetCurrentThread(), before)
+        pdh.PdhCloseQuery(query)

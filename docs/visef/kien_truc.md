@@ -152,6 +152,109 @@ Theo số của hãng trên COCO, YOLO26 tốt hơn YOLO11. Nhóm đo lại trê
 
 Điều đáng chú ý hơn: vật từ 60 px trở xuống thì cả bốn bản đều không tìm đúng được hơn 80% số vật (không tính lượt phóng to). Lượt phóng to quanh tay và miệng trong app, webcam rõ hơn và ngồi gần hơn quan trọng hơn việc đổi đời YOLO.
 
+## Học thêm ảnh đời thường và hỏi ý kiến thứ hai (23/12/2026)
+
+**Câu hỏi:** mạng chỉ học ChildSUn gọi đúng "nguy hiểm" cho 42,7% dao, nĩa, kéo trong ảnh Open Images. Vì sao thấp, và làm sao để cao hơn mà không báo nhầm nhiều hơn?
+
+**Ba nguyên nhân tìm được:**
+
+1. Ảnh ChildSUn chụp một vật, nền trơn. Ảnh thật có tay, bàn, vật chồng nhau. Mạng cũ chưa thấy những thứ này lần nào và cũng không có tên "khác".
+2. Luật cũ đòi một **tên** phải chắc từ 70%. Khi mạng phân vân "dao 45%, nĩa 45%", cả hai đều nguy hiểm nhưng app lại trả lời "chưa chắc".
+3. App bỏ mọi khung YOLO dưới 35%, dù nhiều khung trong đó là dao thật.
+
+**Dữ liệu** (`scripts/build_everyday_set.py`): 51.800 vật cắt từ Open Images và COCO, trong đó 44.331 để học. Bỏ mọi ảnh gắn nhãn Boy hoặc Girl và mọi ảnh COCO có lời tả nhắc tới trẻ em. Bài nháp dùng 2.157 vật để chọn mô hình và ngưỡng. Ba phần để dành chỉ chấm một lần ở cuối: 195 vật đã dùng ở mục Bộ nhớ mẫu, 2.239 vật từ phần test của Open Images và 2.878 vật từ COCO val2017 (YOLO cũng chưa học phần này). Ảnh của cùng một người chụp trên Open Images không nằm ở cả hai phía.
+
+**Cách làm:**
+
+1. **Cắt có bối cảnh** (`in_context`): thay vì đệm xám quanh vật, giữ phần ảnh thật xung quanh và làm tối nó. Mạng thấy được bàn tay, cái đĩa mà vẫn biết vật nào đang được hỏi.
+2. **Làm hỏng ảnh giống webcam** khi học: mờ, nhiễu, tối, lệch màu, ảnh nhỏ phóng to, khung lệch.
+3. **Hàm mất mát có thêm phần "nguy hiểm hay không"**, tính trên tổng xác suất của các tên nguy hiểm, để nhầm dao với nĩa bị phạt ít hơn nhầm dao với thìa.
+4. **Thầy dạy trò:** ConvNeXt-Small học trước, rồi dạy lại MobileNetV3-Large cho máy yếu.
+5. **Luật theo nhóm:** app cộng xác suất của mọi tên nguy hiểm rồi mới so với ngưỡng 70%.
+6. **Ý kiến thứ hai** (`vision/second_opinion.py`): khung YOLO yếu (từ 10%) mang tên dao, nĩa, kéo, bút, thìa được đưa cho mạng xem. Hồi quy logistic gộp hai điểm thành một xác suất. Mạng chỉ được nâng khung yếu lên, không được bác khung YOLO đã chắc.
+
+**So sánh các cách huấn luyện, trên bài nháp** (386 vật sắc nhọn; khoảng dao động mỗi số khoảng ±4 điểm):
+
+| Mạng | Ảnh cắt | Thầy dạy | Vật sắc nhọn được gọi là nguy hiểm | Vật vô hại bị gọi là nguy hiểm | ChildSUn, đúng tên (tập kiểm) |
+|---|---|---|---|---|---|
+| MobileNetV3-Large, 12 vòng | sát vật | không | 78,0% | 5,1% | 88,1% |
+| MobileNetV3-Large, 24 vòng | sát vật | ViT-B | 81,4% | 3,9% | 88,1% |
+| EfficientNet-B0, 24 vòng | sát vật | ViT-B | 80,8% | 3,9% | 88,2% |
+| MobileNetV3-Large, 24 vòng | có bối cảnh | không | 77,7% | 3,3% | 87,1% |
+| **MobileNetV3-Large, 24 vòng (máy yếu)** | có bối cảnh | ConvNeXt-S | 79,3% | 3,5% | 89,4% |
+| ConvNeXt-B, 6 vòng | sát vật | không | 79,0% | 3,0% | 92,6% |
+| ViT-B, 6 vòng | sát vật | không | 85,5% | 3,6% | 92,9% |
+| **ConvNeXt-S, 5 vòng (máy có NVIDIA)** | có bối cảnh | không | **88,3%** | **2,7%** | **94,0%** |
+
+- Với mạng nhỏ, các cách làm chỉ hơn kém nhau 1 đến 4 điểm, nằm trong khoảng dao động. Chưa thể nói bối cảnh hay thầy dạy giúp mạng nhỏ.
+- Mạng lớn có bối cảnh hơn mạng nhỏ khoảng 9 điểm. Đây là lý do app dùng mạng lớn khi có card NVIDIA.
+
+### Kết quả trên ảnh để dành, chấm đúng một lần
+
+**1. Vật đã được khoanh sẵn.** Trong ngoặc là khoảng 95%, tính theo người chụp.
+
+| Dao, nĩa, kéo được gọi là nguy hiểm | App trước 23/12 (có bộ nhớ mẫu) | MobileNetV3 mới (máy yếu) | ConvNeXt-S mới (có NVIDIA) |
+|---|---|---|---|
+| Phần cũ: 62 vật, đúng bộ ảnh của mục Bộ nhớ mẫu | 42,7% | 95,2% [88–100] | **95,2%** [90–100] |
+| Open Images test: 338 vật | 45,6% [39–52] | 93,2% [90–96] | **96,2%** [93–98] |
+| COCO val: 353 vật | 18,1% [14–23] | 81,3% [77–86] | **86,1%** [82–90] |
+
+| Mặt còn lại | App trước 23/12 | MobileNetV3 mới | ConvNeXt-S mới |
+|---|---|---|---|
+| Vật vô hại bị gọi là nguy hiểm, Open Images test | 3,9% | 2,2% | 2,5% |
+| Vật vô hại bị gọi là nguy hiểm, COCO | 5,9% | 3,0% | 2,3% |
+| Vật sắc nhọn bị gọi là **vô hại**, Open Images test | 0,3% | 2,7% | 2,4% |
+| Đúng tên (dao, nĩa, kéo, thìa), Open Images test | 55,3% | 88,8% | 91,7% |
+| ChildSUn test, đúng tên | 87,8% (không bộ nhớ) | 91,8% | **96,2%** |
+| ChildSUn test, vật nguy hiểm được gọi là nguy hiểm | 96,3% | 95,5% | 98,2% |
+
+**2. Ảnh nguyên khung**, YOLO phải tự tìm vật. "Tìm thấy" là có khung mang nghĩa nguy hiểm đặt đúng chỗ. "Báo nhầm" là số khung nguy hiểm trên 100 ảnh COCO không có vật nguy hiểm.
+
+| | Tìm thấy, Open Images test | Tìm thấy, COCO | Báo nhầm |
+|---|---|---|---|
+| Có NVIDIA, trước (YOLO11s) | 79,0% | 46,7% | 22,1 |
+| Có NVIDIA, nay (YOLO11m + ConvNeXt-S) | **90,5%** | **68,8%** | **6,1** |
+| Không có NVIDIA, trước (YOLO11n) | 64,2% | 28,9% | 13,9 |
+| Không có NVIDIA, nay (YOLO11n + MobileNetV3) | **80,2%** | **45,9%** | **5,3** |
+
+**Đọc kết quả cho đúng:**
+
+- Đây là ảnh chụp trên mạng, **chưa phải số đo trên webcam**, và chưa phải số đo của cả chuỗi cảnh báo. Cảnh báo còn cần vật ở gần miệng, khuôn mặt nhìn rõ và nhiều khung liên tiếp.
+- Mức tăng của mục 1 gộp cả mạng mới lẫn luật theo nhóm. Chỉ đổi luật mà giữ mạng cũ thì Open Images test lên 79,0%, nhưng vật vô hại bị gọi nhầm tăng lên 13,1%. Mạng mới mới là phần giữ được báo nhầm thấp.
+- Có một cái giá: tỉ lệ vật sắc nhọn bị gọi là vô hại tăng từ 0,3% lên khoảng 2,5%. Mạng cũ ít nói "vô hại" vì nó thường trả lời "chưa chắc". YOLO vẫn giữ quyền báo riêng: mạng không được bác khung dao, kéo mà YOLO đã chắc.
+- COCO khó hơn vì vật nhỏ và bị che nhiều. Vẫn còn khoảng 3 trong 10 vật sắc nhọn bị bỏ sót khi nhìn nguyên khung, chủ yếu là vật nhỏ.
+- Ảnh COCO của bài nháp nằm trong dữ liệu YOLO đã học, nên trọng số của ý kiến thứ hai có thể hơi lạc quan. Các bảng điểm cuối không bị ảnh hưởng, vì YOLO chưa học những ảnh đó.
+- 42,7% lấy từ lần đo ngày 22/12. Lần này không chấm lại cách cũ trên phần cũ, vì file bộ nhớ trong máy có chứa ảnh mẫu lấy từ chính phần đó.
+- Bút trong COCO chỉ có 25 cái (YOLO không có tên "bút"), chưa đủ để kết luận.
+
+**Bộ nhớ mẫu với mạng mới:** thử trên bài nháp thì kém đi (đúng tên 85,0% xuống 75,4%), nên app tắt bộ nhớ khi dùng mạng mới. Bộ nhớ có ích khi mạng chưa biết ảnh đời thường; khi mạng đã biết rồi thì vài chục ảnh mẫu chỉ làm nhiễu.
+
+### Tốc độ
+
+Đo trên laptop demo (RTX 3050, i5-13420H) lúc CPU bị giữ ở khoảng 64–68% tốc độ, ảnh 1280×720, một người, hạn chót 220 ms mỗi khung:
+
+| Lượt 1 / lượt 2 | Trung vị | Phân vị 90 | Khung quá hạn |
+|---|---|---|---|
+| Trước: YOLO11s, mạng cũ | 132 / 145 ms | 228 / 231 ms | 13% / 16% |
+| YOLO11s + ý kiến thứ hai (MobileNetV3) | 161 / 176 ms | 243 / 240 ms | 22% / 18% |
+| YOLO11s + ý kiến thứ hai (ConvNeXt-S) | chỉ đo lượt 2: 179 ms | 255 ms | 24% |
+| Nay: YOLO11m + ý kiến thứ hai (ConvNeXt-S) | 181 / 198 ms | 247 / 261 ms | 23% / 35% |
+
+- Tìm được nhiều hơn thì phải trả bằng thời gian. Để bù lại, app dùng lại câu trả lời trong 0,3 giây nếu khung hầu như không dịch, bỏ qua ý kiến thứ hai khi không kịp giờ, và **tự đổi sang YOLO11s** khi hơn một phần ba của 60 khung gần nhất bị trễ.
+- Hai lượt đo lệch nhau khá nhiều. Lúc máy bị hãm, YOLO11m nằm sát mức tự đổi, nên khi demo app có thể lùi về YOLO11s sau khoảng một phút. **Chưa đo lúc CPU chạy đủ tốc độ.**
+- Khoảng 40 ms của bộ dò là thời gian CPU gửi lệnh sang GPU, không phải GPU tính. Vì vậy CPU bị hãm làm chậm cả phần chạy trên GPU. App in cảnh báo lúc khởi động nếu gặp chuyện này.
+
+### Làm lại từ đầu
+
+```powershell
+.venv\Scripts\python scripts\build_everyday_set.py --labels --plan --download
+.venv\Scripts\python scripts\pack_everyday_crops.py
+.venv\Scripts\python scripts\train_everyday.py --context --arch convnext_small.in12k_ft_in1k --epochs 5 --lr 1e-4
+.venv\Scripts\python scripts\evaluate_everyday.py --net large=outputs/everyday/live_gpu/best.pt
+```
+
+Lần tải đầu cần khoảng 4 GB cho riêng các file nhãn. Lệnh cuối chấm trên bài nháp. `--final` chấm phần để dành và chỉ chạy được một lần. Muốn dùng trên máy khác, chép `outputs/everyday/live/best.pt`, `outputs/everyday/live_gpu/best.pt` và `models/yolo11m-seg.pt` sang đúng chỗ cũ, vì các file này không nằm trên GitHub.
+
 ## Bước tiếp theo: tăng điểm bằng huấn luyện
 
 1. Thêm mạng nền DINOv2 đã học sẵn từ lượng ảnh lớn.

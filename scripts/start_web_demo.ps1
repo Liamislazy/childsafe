@@ -1,11 +1,13 @@
 # -Demo: presentation mode. Adults act out the child (age filter off) and the page opens in the
 # default browser once the server answers. Phone alerts come from the settings saved once with
 # web_demo.py --remember-phone (docs/phone_alerts.md); nothing to set per run.
-# -Accurate: larger yolo11m-seg detector on a CUDA GPU (finds more small/far objects). Not for live
-# demos on an RTX 3050 laptop: in a 70 s webcam session (2026-12-06) frames took ~0.22 s and 63%
-# passed runtime.stale_frame_s (0.25 s) and were discarded, so object masks never became stable.
+# On an NVIDIA card the demo starts with the larger yolo11m-seg detector (it finds more small and far objects) and changes
+# to yolo11s-seg by itself when too many frames come too late.
+# -Accurate: stay with yolo11m-seg whatever happens. In a 70 s webcam session on an RTX 3050 laptop (2026-12-06) frames
+# took ~0.22 s with it and 63% passed runtime.stale_frame_s (0.25 s) and were discarded.
+# -Fast: the smaller networks from the start (yolo11s-seg, MobileNetV3).
 param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter,
-      [switch]$Demo, [switch]$Accurate)
+      [switch]$Demo, [switch]$Accurate, [switch]$Fast)
 if ($Demo) { $NoAgeFilter = $true }
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -25,6 +27,7 @@ $demoArgs = @('-u','scripts/web_demo.py','--port',"$Port",'--cpu-threads',"$CpuT
 if ($MaxPeople -gt 0) { $demoArgs += @('--max-people', "$MaxPeople") }
 if ($NoAgeFilter) { $demoArgs += '--no-age-filter' }
 if ($Accurate) { $demoArgs += '--accurate' }
+if ($Fast) { $demoArgs += '--fast' }
 if ($ObjectModel) {
     $objectPath = (Resolve-Path -LiteralPath $ObjectModel).Path
     $demoArgs += @('--object-model', ('"' + $objectPath + '"'))

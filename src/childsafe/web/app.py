@@ -83,8 +83,9 @@ def _prediction_status(obj, threshold):
     if obj is None:
         return 'none'
     p = obj['p_unsafe_cal']
+    # Same rule as alerts/processor.py: "knife or fork, not sure which" is still dangerous.
     if (not math.isfinite(p) or not math.isfinite(obj.get('obj_conf',math.nan)) or
-            max(p,1-p) < threshold or obj['obj_conf'] < threshold or
+            max(p,1-p) < threshold or (obj['obj_conf'] < threshold and p < threshold) or
             obj.get('obj_class') in ('other','unknown','empty_hand') or obj.get('p_unknown_cal',0) >= .5):
         return 'uncertain'
     return 'unsafe' if p >= .5 else 'safe'
@@ -166,6 +167,7 @@ class RuntimeDemo(Demo):
         self.paths = {self.live_name: models[self.live_name]}
         self.classifiers = {self.live_name: with_memory(ObjectClassifier(self.paths[self.live_name]), cfg)}
         self.pipeline = FramePipeline(cfg, None, classifier=self.classifiers[self.live_name])
+        self.pipeline.change_detector_when_late()
         # The pipeline selects the active CPU/GPU weights. Do not replace its hash
         # with the configured CPU model when automatic selection used s/m on CUDA.
         self.provenance = dict(self.pipeline.provenance,
@@ -316,7 +318,7 @@ class RuntimeDemo(Demo):
                     polygon = cv2.approxPolyDP(contour, .003*cv2.arcLength(contour, True), True)[:,0,:].tolist()
             objects.append({'label':obj.label, 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
         detector = self.pipeline.detector
-        scope = product_scope(self.cfg, self.pipeline.detector)
+        scope = product_scope(self.cfg, self.pipeline.detector, self.pipeline.second_opinion.names)
         limitations = ['Chưa hiệu chuẩn camera.']
         if scope['unlocalized_examples']:
             limitations.append('Chưa có model nhận riêng: '+', '.join(scope['unlocalized_examples'])+'.')
@@ -449,7 +451,8 @@ def create_app(demo: Demo) -> FastAPI:
                 'provenance':getattr(demo,'provenance',{}),
                 'detector':getattr(getattr(demo,'pipeline',None),'detector_selection',{}),
                 'assessment_scope':'Vật gần vùng miệng trên ảnh; chưa nhận diện nghẹn',
-                'product_scope':product_scope(demo.cfg, getattr(getattr(demo,'pipeline',None),'detector',None)),
+                'product_scope':product_scope(demo.cfg, getattr(getattr(demo,'pipeline',None),'detector',None),
+                                                getattr(getattr(getattr(demo,'pipeline',None),'second_opinion',None),'names',())),
                 'hazard_policy':demo.cfg.get('hazard_policy',{}),
                 'demo_scenes':scenes_for_page(),
                 'caution_escalate_s':CautionEscalation.from_config(demo.cfg).after_s,

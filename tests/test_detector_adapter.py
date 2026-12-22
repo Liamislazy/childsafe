@@ -9,6 +9,7 @@ class Tensor:
     def tolist(self): return self.value.tolist()
     def item(self): return self.value.item()
     def __getitem__(self,i): return Tensor(self.value[i])
+    def __gt__(self,other): return Tensor(self.value > other)
 
 
 def test_adapter_bgr_conversion_and_full_resolution_mask():

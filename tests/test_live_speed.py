@@ -1,5 +1,6 @@
 """Regression tests for live-camera speed fixes (2026-10-09)."""
 import math
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
@@ -126,6 +127,7 @@ def test_detector_separate_person_and_object_thresholds_and_no_person_masks():
         def tolist(self): return self.v.tolist()
         def item(self): return self.v.item()
         def __getitem__(self, i): return T(self.v[i])
+        def __gt__(self, other): return T(self.v > other)
 
     boxes = [SimpleNamespace(xyxy=T([[0, 0, 10, 10]]), cls=T(c), conf=T(s)) for c, s in ((0, .45), (1, .4), (0, .8))]
     result = SimpleNamespace(boxes=boxes, names={0: 'person', 1: 'knife'},
@@ -443,3 +445,40 @@ def test_warm_up_fills_the_pool_and_survives_a_broken_model():
     pipe._landmark_pool, pipe.landmark_factory = [], lambda: 1 / 0
     pipe.warm_up(2)
     assert pipe._landmark_pool == []
+
+
+def test_a_slow_card_gets_the_smaller_detector(tmp_path):
+    import time
+    from types import SimpleNamespace
+    from childsafe.vision.detection import smaller_if_slow
+    small, big = tmp_path / 's.pt', tmp_path / 'm.pt'
+    small.write_bytes(b's'); big.write_bytes(b'm')
+    dc = dict(weights_gpu=str(big), weights_gpu_fast=str(small), gpu_max_ms=10)
+
+    def make(path, seconds=0., device=0):
+        return SimpleNamespace(ok=True, device=device, weights_file=Path(path).name, detect=lambda rgb: time.sleep(seconds))
+    assert smaller_if_slow(make(big, .03), dc, make).weights_file == 's.pt'
+    assert smaller_if_slow(make(big, 0.), dc, make).weights_file == 'm.pt'
+    assert smaller_if_slow(make(big, .03), dict(dc, gpu_max_ms=None), make).weights_file == 'm.pt'      # --accurate
+    assert smaller_if_slow(make(big, .03, 'cpu'), dc, make).weights_file == 'm.pt'                       # not a GPU matter
+    broken = SimpleNamespace(ok=False)
+    assert smaller_if_slow(make(big, .03), dc, lambda path: broken).weights_file == 'm.pt'
+
+
+def test_too_many_late_frames_change_to_the_smaller_detector_once():
+    from collections import deque
+    from types import SimpleNamespace
+    pipe, asked = FramePipeline.__new__(FramePipeline), []
+    big, small = (SimpleNamespace(weights_file=name, checksum=name, lower={}) for name in ('m.pt', 's.pt'))
+    big.lower = {'fork': .1}
+    pipe.detector, pipe._lighter, pipe._late = big, small, deque(maxlen=60)
+    pipe.second_opinion = SimpleNamespace(use_detector=asked.append)
+    pipe.detector_selection, pipe.provenance = {}, {}
+    for i in range(300):
+        pipe._lighten(i % 4 == 0)                          # a quarter late: keep the one that finds more
+    assert pipe.detector is big
+    for i in range(60):
+        pipe._lighten(i % 2 == 0)
+    assert pipe.detector is small and small.lower == {'fork': .1}
+    assert asked == ['s.pt'] and pipe.provenance['detector_sha256'] == 's.pt'
+    assert pipe.detector_selection['selection_reason'] == 'larger_weights_made_frames_late'

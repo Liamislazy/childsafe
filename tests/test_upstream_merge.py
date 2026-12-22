@@ -45,9 +45,11 @@ def test_upstream_sqrt_sampling_still_favors_rare_classes():
 def test_classifier_preserves_top3_unknown_mass_and_checkpoint_preprocessing(monkeypatch):
     import childsafe.vision.object_classifier as module
     class Fixed(torch.nn.Module):
-        def forward(self,x):
+        def forward_features(self,x):
             assert tuple(x.shape) == (1,3,224,224)
-            return torch.tensor([[.05,.9,.05]]).log()
+            return x
+        def forward_head(self,x,pre_logits=False): return torch.tensor([[.05,.9,.05]]).log()
+        def get_classifier(self): return torch.nn.Identity()
     ck = dict(classes=['knife','other','fruit'],temperature=1.,img_size=224,preprocessing='letterbox',
               binary_map={'knife':'unsafe','other':'safe','fruit':'safe'})
     monkeypatch.setattr(module,'load_checkpoint',lambda *a:(Fixed(),ck))

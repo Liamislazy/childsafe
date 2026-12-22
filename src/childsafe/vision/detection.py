@@ -2,6 +2,7 @@
 from dataclasses import dataclass
 from pathlib import Path
 import hashlib
+import time
 
 import cv2
 import numpy as np
@@ -31,10 +32,11 @@ def _pick_device(device):
 
 
 def select_weights(dc):
-    """Detector weights for this machine: `weights_gpu` when CUDA is available (and the file exists),
-    otherwise `weights` (the small CPU / weak-device model)."""
-    weights, gpu = dc.get('weights', 'models/yolo11n-seg.pt'), dc.get('weights_gpu')
-    if gpu and Path(gpu).is_file() and dc.get('device', 'auto') in (None, '', 'auto', 0, '0', 'cuda', 'cuda:0'):
+    """Detector weights for this machine: `weights_gpu` when CUDA is available, or `weights_gpu_fast` if that file is
+    missing; otherwise `weights` (the small CPU / weak-device model)."""
+    weights = dc.get('weights', 'models/yolo11n-seg.pt')
+    gpu = next((w for w in (dc.get('weights_gpu'), dc.get('weights_gpu_fast')) if w and Path(w).is_file()), None)
+    if gpu and dc.get('device', 'auto') in (None, '', 'auto', 0, '0', 'cuda', 'cuda:0'):
         try:
             import torch
             if torch.cuda.is_available():
@@ -61,6 +63,24 @@ def describe_selection(dc):
                 selection_reason=('gpu_weights_missing_or_device_not_supported' if fallback else
                                   'gpu_weights_selected' if requested and str(selected)==str(requested) else
                                   'base_weights_selected'))
+
+
+def smaller_if_slow(detector, dc, make):
+    """On an NVIDIA card too weak for `weights_gpu` (one pass takes longer than gpu_max_ms): the detector made from
+    `weights_gpu_fast` instead. make(path) builds a detector."""
+    fast, limit = dc.get('weights_gpu_fast'), dc.get('gpu_max_ms')
+    if (not limit or not fast or not detector.ok or str(detector.device) in ('cpu', 'intel') or not Path(fast).is_file()
+            or detector.weights_file != Path(dc.get('weights_gpu') or '').name or detector.weights_file == Path(fast).name):
+        return detector
+    blank, took = np.zeros((720, 1280, 3), np.uint8), []
+    for _ in range(7):
+        start = time.perf_counter()
+        detector.detect(blank)
+        took.append(1000 * (time.perf_counter() - start))
+    if sorted(took[2:])[2] <= limit:                      # the first two passes prepare the card
+        return detector
+    smaller = make(fast)
+    return smaller if smaller.ok else detector
 
 
 class SegmentationDetector:
@@ -101,7 +121,8 @@ class SegmentationDetector:
             self._apply_thread_budget()
             # Ultralytics numpy inputs are BGR. retina_masks preserves original resolution.
             bgr = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
-            options = dict(conf=min(person_conf, object_conf), retina_masks=True, verbose=False)
+            lower = getattr(self, 'lower', {})     # {name: confidence} for names a second look will confirm
+            options = dict(conf=min(person_conf, object_conf, *lower.values()), retina_masks=True, verbose=False)
             result = None
             if getattr(self, 'intel', None) is not None:
                 try:
@@ -114,16 +135,18 @@ class SegmentationDetector:
             # Lazy Ultralytics backend initialization overwrites torch CPU threads.
             self._apply_thread_budget()
             detections = []
-            for i, box in enumerate(result.boxes):
+            # One copy from the GPU for all boxes, and masks as single bits: value by value cost about 3 ms per object.
+            boxes = result.boxes.cpu() if hasattr(result.boxes, 'cpu') else result.boxes
+            for i, box in enumerate(boxes):
                 label = result.names[int(box.cls.item())]
                 label = LABEL_ALIASES.get(label, label)
                 score = float(box.conf.item())
-                if score < (person_conf if label == 'person' else object_conf):
+                if score < (person_conf if label == 'person' else lower.get(label, object_conf)):
                     continue
                 mask = None
                 # Masks are only used for held objects; skip the GPU->CPU copy for people.
                 if result.masks is not None and label != 'person':
-                    mask = result.masks.data[i].cpu().numpy() > .5
+                    mask = (result.masks.data[i] > .5).cpu().numpy()
                     if mask.shape != rgb.shape[:2]:
                         mask = None
                 detections.append(Detection(tuple(box.xyxy[0].cpu().tolist()), label, score, mask))

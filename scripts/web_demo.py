@@ -17,16 +17,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 
 import uvicorn
 
-from childsafe.config import ROOT, FULL_DATASET_CHECKPOINT, MOBILENET_CHECKPOINT, load_config
+from childsafe.config import (EVERYDAY_CHECKPOINTS, ROOT, FULL_DATASET_CHECKPOINT, MOBILENET_CHECKPOINT, live_checkpoint,
+                               load_config)
 from childsafe.notify import PhoneNotifier, load_settings, save_settings
 from childsafe.web.app import RuntimeDemo, create_app
 from childsafe.runtime import configure_runtime
+from childsafe.runtime.resources import processor_speed
 
 RUNS = ROOT / "outputs" / "kaggle_v3" / "childsafe" / "outputs" / "runs"
-# The FIRST existing checkpoint drives live alerts. MobileNetV3-Large is the chosen live model; it has no
-# "other" class, so unfamiliar objects (pens, phones) are forced into a ChildSUn class more often than with
-# the "other" models below (docs/results_openimages.md). Those stay as fallbacks.
-DEFAULT = {"MobileNetV3-Large": MOBILENET_CHECKPOINT,
+# The FIRST existing checkpoint drives live alerts: a network that also learned from everyday photos
+# (scripts/train_everyday.py; it knows pens, coins, food and "other"), the large one on machines with a strong NVIDIA
+# card. "MobileNetV3-Large" knows only the ten ChildSUn classes, so it forces unfamiliar objects into one of them.
+DEFAULT = {"ConvNeXt-Small (everyday photos)": EVERYDAY_CHECKPOINTS["gpu"],
+           "MobileNetV3-Large (everyday photos)": EVERYDAY_CHECKPOINTS["any"],
+           "MobileNetV3-Large": MOBILENET_CHECKPOINT,
            "full dataset (Kaggle)": FULL_DATASET_CHECKPOINT,
            "robust + other (Open Images)": ROOT / "outputs" / "with_other" / "runs" / "efficientnet_b0_group_robust" / "best.pt",
            "standard": RUNS / "efficientnet_b0_group" / "best.pt",
@@ -42,7 +46,8 @@ def main():
     ap.add_argument('--cpu-threads', type=int, help='batch-one CPU thread budget; 0 restores library defaults')
     ap.add_argument('--object-model', help='local trained object-only .pt; keeps the primary person model')
     ap.add_argument("--accurate", action="store_true",
-                    help="GPU: use the larger yolo11m-seg detector (best for far objects; ~130-180 ms per frame)")
+                    help="GPU: keep the larger yolo11m-seg detector even if this card is slow")
+    ap.add_argument("--fast", action="store_true", help="GPU: use the smaller networks (yolo11s-seg, MobileNetV3): faster, but they miss more")
     ap.add_argument("--single-person", action="store_true",
                     help="follow only the largest person (ignore photos/screens/small faces in view)")
     ap.add_argument("--max-people", type=int,
@@ -58,6 +63,8 @@ def main():
     ap.add_argument("--no-phone", action="store_true", help="do not send phone alerts this run")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
+    if not args.model and live_checkpoint(args.fast) != EVERYDAY_CHECKPOINTS["gpu"]:
+        models.pop("ConvNeXt-Small (everyday photos)", None)
     if not models:
         raise SystemExit(f"No local checkpoint found. Expected {MOBILENET_CHECKPOINT} or pass --model name=path/to/best.pt")
     for name, p in models.items():
@@ -80,7 +87,9 @@ def main():
             raise SystemExit('--max-people must be between 1 and 10')
         cfg['runtime']['max_people'] = args.max_people
     if args.accurate:
-        cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
+        cfg['detector']['gpu_max_ms'] = None
+    if args.fast:
+        cfg['detector']['weights_gpu'] = cfg['detector']['weights_gpu_fast']
     demo = RuntimeDemo(cfg, models)
     url, token = args.notify_url, os.environ.get("CHILDSAFE_NOTIFY_TOKEN", "")
     if url and not token:
@@ -95,6 +104,10 @@ def main():
     if url and not args.no_phone:
         demo.notifier = PhoneNotifier(url, token)
         print(f"phone alerts: {url}")
+    speed = processor_speed()
+    if speed is not None and speed < 90:
+        print(f"WARNING: this computer holds its processor at {speed:.0f}% of its rated speed, so every frame is slower. "
+              "Plug in the original charger and choose a faster fan mode (ASUS: MyASUS or Fn+F).")
     print(f"open http://127.0.0.1:{args.port}")
     try:
         uvicorn.run(create_app(demo), host="127.0.0.1", port=args.port, log_level="warning")

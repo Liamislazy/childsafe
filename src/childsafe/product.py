@@ -6,10 +6,11 @@ _NAMES = {'knife':'dao', 'fork':'dĩa', 'scissors':'kéo', 'pen':'bút', 'pencil
           'safety_pin':'kim băng', 'needle':'kim', 'marble':'viên bi', 'small_toy_piece':'chi tiết đồ chơi nhỏ'}
 
 
-def product_scope(cfg, detector=None):
+def product_scope(cfg, detector=None, also=()):
+    """also: names the crop classifier can give to a box of the detector (vision/second_opinion.py)."""
     categories = cfg.get('hazard_policy', {}).get('mouth_hazards', {})
     additional = cfg.get('hazard_policy', {}).get('supplemental_hazards', {})
-    names = set(getattr(detector, 'names', [])) if detector is not None else set()
+    names = set(getattr(detector, 'names', [])) | set(also) if detector is not None else set()
     active = [name for name in additional if name in names] if detector is not None and detector.ok else []
     pending = [name for name in additional if name not in active]
     return {

@@ -1,14 +1,17 @@
 """Local segmentation, temporary IDs and per-person landmark/alert histories."""
 from __future__ import annotations
 
+from collections import deque
 from dataclasses import dataclass, field, replace
 import math
+from pathlib import Path
 import time
 
 import cv2
 import numpy as np
 
 from childsafe.alerts.processor import NORMAL, AlertProcessor
+from childsafe.classifier.fusion import describe
 from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
@@ -33,18 +36,22 @@ class FramePipeline:
                  detector=None, landmark_factory=None, classifier=None):
         self.cfg, self.components = cfg, components
         from childsafe.evaluation.sessions import config_hash,file_hash,code_hash
-        from pathlib import Path
-        from childsafe.vision.detection import select_weights, describe_selection, detector_hash, SupplementalDetector
+        from childsafe.vision.detection import (select_weights, describe_selection, detector_hash, smaller_if_slow,
+                                                SupplementalDetector)
         weights = select_weights(cfg.get('detector', {}))
         self.detector_selection = describe_selection(cfg.get('detector', {}))
         self.provenance = dict(config_sha256=config_hash(cfg),code_sha256=code_hash(),
                                classifier_sha256=file_hash(ckpt) if ckpt and Path(ckpt).is_file() else None,
                                detector_sha256=detector_hash(cfg.get('detector', {})))
         dc = cfg.get('detector', {})
-        self.detector = detector if detector is not None else SegmentationDetector(
-            weights, dc.get('min_conf', .5),
+        make = lambda path: SegmentationDetector(
+            path, dc.get('min_conf', .5),
             object_confidence=dc.get('object_min_conf'), device=dc.get('device', 'auto'),
             imgsz=dc.get('imgsz', 640), cpu_threads=cfg.get('runtime', {}).get('cpu_threads', 0))
+        self.detector = detector if detector is not None else smaller_if_slow(make(weights), dc, make)
+        self._make_detector, self._lighter, self._late = (make if detector is None else None), None, deque(maxlen=60)
+        if detector is None and self.detector.weights_file != Path(weights).name:
+            self.detector_selection.update(file=self.detector.weights_file, selection_reason='larger_weights_too_slow_here')
         if detector is None and dc.get('supplemental_weights'):
             if not dc.get('roi_zoom', False) or dc.get('roi_budget_per_frame', 1) < 1:
                 raise ValueError('supplemental detector requires enabled ROI detection and a positive ROI budget')
@@ -78,6 +85,12 @@ class FramePipeline:
                 self.classifier = with_memory(ObjectClassifier(ckpt), cfg)
             except Exception as exc:
                 self.classifier_error = type(exc).__name__
+        # Weak YOLO boxes are used only with the classifier's agreement (vision/second_opinion.py).
+        from childsafe.vision.second_opinion import SecondOpinion
+        first = getattr(self.detector, 'primary', self.detector)
+        self.second_opinion = SecondOpinion(self.classifier, cfg, getattr(first, 'weights_file', ''))
+        if self.second_opinion.ready and isinstance(first, SegmentationDetector):
+            first.lower = self.second_opinion.lower
         if getattr(self.classifier, 'memory_sha256', None):
             self.provenance['object_memory_sha256'] = self.classifier.memory_sha256
         self.tracker = PersonTracker(max_people=cfg.get('runtime', {}).get('max_people', 4),
@@ -93,6 +106,30 @@ class FramePipeline:
         self._landmark_pool = []
         if real_landmarks:
             self.warm_up(cfg.get('runtime', {}).get('prewarm_people', 2))
+
+    def change_detector_when_late(self):
+        """For live use: keep the smaller detector ready and change to it when the one in use makes too many frames late.
+        Recorded sessions keep one detector throughout."""
+        dc = self.cfg.get('detector', {})
+        fast = dc.get('weights_gpu_fast')
+        if (self._make_detector and dc.get('gpu_max_ms') and fast and Path(fast).is_file()
+                and isinstance(self.detector, SegmentationDetector)
+                and self.detector.weights_file == Path(dc.get('weights_gpu') or '').name != Path(fast).name):
+            lighter = self._make_detector(fast)
+            if lighter.ok:
+                lighter.detect(np.zeros((720, 1280, 3), np.uint8))
+                self._lighter = lighter
+
+    def _lighten(self, late):
+        """More than a third of the last 60 frames came too late to be used: a smaller detector sees more than none."""
+        self._late.append(late)
+        if self._lighter is None or len(self._late) < self._late.maxlen or sum(self._late) * 3 <= len(self._late):
+            return
+        lower, self.detector, self._lighter = self.detector.lower, self._lighter, None
+        self.detector.lower = lower
+        self.second_opinion.use_detector(self.detector.weights_file)
+        self.detector_selection.update(file=self.detector.weights_file, selection_reason='larger_weights_made_frames_late')
+        self.provenance['detector_sha256'] = self.detector.checksum
 
     def warm_up(self, people=2):
         """Load models and run each once now. Otherwise the first person to walk in froze the loop: 5.6 s
@@ -110,6 +147,7 @@ class FramePipeline:
             self.detector.detect(blank[:640, :640])      # the square zoom crop has its own first-run cost
         if self.classifier is not None and not self.classifier_error:
             try:
+                getattr(self.classifier, 'speed_up', lambda: None)()
                 self.classifier(blank, (0, 0, 224, 224))
             except Exception:
                 pass                     # a failing classifier is reported on its first real crop
@@ -263,6 +301,15 @@ class FramePipeline:
                 found += 1
         return found
 
+    def _look_again(self, rgb, scene, deadline):
+        """The objects after the classifier's second look; YOLO's own confident ones if it fails."""
+        try:
+            spare = None if deadline is None else deadline - self.cfg.get('cascade', {}).get('classify_min_budget_s', .04)
+            return self.second_opinion(rgb, scene.objects, scene.people, spare, time.perf_counter)
+        except Exception as exc:
+            self.classifier_error = type(exc).__name__
+            return [d for d in scene.objects if d.confidence >= self.second_opinion.weak]
+
     def _confident_unsafe(self, result):
         rc = self.cfg.get('rules', {})
         return (result.get('p_unsafe_cal', 0) >= rc.get('hand_crop_min_p_unsafe', .8)
@@ -386,6 +433,9 @@ class FramePipeline:
         ambiguous |= resolve_hands(scene.people, scene.boxes)
         scene.objects = [d for d in detections if d.label != 'person']
         roi_found = self._zoom_detect(rgb, scene, active, ambiguous,processing_deadline) if valid and source_ok else 0
+        self.second_opinion.answers = {}
+        if scene.objects and self.second_opinion.ready:
+            scene.objects = self._timed('second_opinion_s', self._look_again, rgb, scene, processing_deadline)
         assignments=assign_objects(scene.objects,active,scene.people,
                                    self.cfg.get('quality',{}).get('max_hand_object_ratio',1.5))
         assigned=assignments.owned
@@ -492,7 +542,9 @@ class FramePipeline:
                         box = tuple(int(v) for v in obj.box)
                         box = (max(0,box[0]),max(0,box[1]),min(w,box[2]),min(h,box[3]))
                         if box[2]-box[0] > 8 and box[3]-box[1] > 8:
-                            obj_result = self._timed('classifier_s',self.classifier,rgb,box)
+                            known = self.second_opinion.answers.get(box)       # asked about it moments ago
+                            obj_result = (describe(known, self.classifier) if known is not None
+                                          else self._timed('classifier_s', self.classifier, rgb, box))
                             state['classified'] = (t, obj.box)
                         else:
                             self._clear_classification(state)
@@ -601,6 +653,8 @@ class FramePipeline:
             f['peak_process_memory_bytes'] = memory
         # A later person's work may expire the whole shared source sample.
         expired = processing_deadline is not None and time.perf_counter() > processing_deadline
+        if processing_deadline is not None:
+            self._lighten(expired or frame_age_s > self.cfg.get('runtime', {}).get('stale_frame_s', .25))
         if expired:
             outputs = []
             for f in rows:

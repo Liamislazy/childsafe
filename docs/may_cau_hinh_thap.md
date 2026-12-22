@@ -38,6 +38,12 @@ Cảnh báo giống nhau ở cả 22 khung, nhưng không khung nào có vật �
 - Ảnh 320 bỏ sót nhiều vật nhỏ hơn (6 so với 11), nên giữ 640. Chỉ có 28 vật nhỏ, chưa đủ để kết luận chắc.
 - Nhãn Open Images có thể thiếu, nên cột cuối không phải số báo nhầm thật.
 
+## Nhận đúng vật sắc nhọn (23/12/2026)
+
+Máy không có card NVIDIA dùng YOLO11n và mạng MobileNetV3 đã học thêm ảnh đời thường. Trên ảnh để dành, dao, nĩa, kéo tìm thấy trong ảnh nguyên khung tăng từ 64,2% lên 80,2% (Open Images test) và từ 28,9% lên 45,9% (COCO). Số khung báo nhầm trên 100 ảnh giảm từ 13,9 xuống 5,3. Chi tiết: mục "Học thêm ảnh đời thường" trong `docs/visef/kien_truc.md`.
+
+Máy có NVIDIA nhưng bị chậm có thể ép dùng bộ mạng nhỏ: thêm `--fast` khi chạy `scripts/web_demo.py`, hoặc `-Fast` với `scripts/start_web_demo.ps1`.
+
 ## Đã thử và bỏ
 
 - `channels_last`: nhanh hơn ở 51% số khung, tức là không có lợi.

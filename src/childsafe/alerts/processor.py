@@ -255,7 +255,10 @@ class AlertProcessor:
                 if _isnan(conf) and not modern:  # legacy binary feature logs have no category confidence
                     conf = max(p_unsafe, 1 - p_unsafe)
                 threshold = self.cfg['calibration']['reject_threshold']
-                if (_isnan(conf) or conf < threshold or max(p_unsafe,1-p_unsafe) < threshold
+                # "Knife or fork, not sure which" is still surely dangerous: the danger of all dangerous
+                # classes together decides, not the score of the best single name. Harmless needs both.
+                doubt = conf < threshold and (p_unsafe < threshold or not modern)
+                if (_isnan(conf) or doubt or max(p_unsafe,1-p_unsafe) < threshold
                         or obj_class in ('other','unknown','empty_hand') or self.obj[5] >= .5):
                     status = "uncertain"
                 else:
