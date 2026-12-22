@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="vi"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Đèn đồng bộ hai camera</title>
+<style>
+  body{margin:0;height:100vh;display:grid;place-items:center;font:700 16vw/1 ui-monospace,Consolas,monospace;background:#000;color:#fff}
+  body.on{background:#fff;color:#000}
+  p{position:fixed;bottom:0;margin:12px;font:16px/1.4 system-ui,sans-serif}
+</style>
+<div id="t">0.00</div>
+<p>Chạm để bật toàn màn hình. Tăng độ sáng tối đa, cho cả hai camera cùng thấy màn hình này. Màn hình đổi trắng–đen, không dùng gần người nhạy cảm với ánh sáng nhấp nháy.</p>
+<script>
+  // Irregular on purpose: a regular blink could match one whole period off.
+  const flip = () => { document.body.classList.toggle('on'); setTimeout(flip, 500 + Math.random() * 1000) };
+  setTimeout(flip, 500);
+  const t = document.getElementById('t');
+  (function tick(){ t.textContent = (performance.now() / 1000).toFixed(2); requestAnimationFrame(tick) })();
+  document.body.onclick = () => { document.querySelector('p').hidden = true; document.documentElement.requestFullscreen?.(); navigator.wakeLock?.request('screen').catch(() => {}) };
+</script></html>
