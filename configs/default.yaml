@@ -131,6 +131,9 @@ cascade:                    # D2
 # docs/bo_nho_mau.md). Used when the file exists and was built with the same checkpoint; '' = off.
 object_memory:
   file: outputs/memory/memory.npz
+  # It helped the network that knew only ChildSUn. The networks that learned from everyday photos got worse with it
+  # (development photos, 23/12/2026: right names 85% -> 75%), so for them it stays off unless this is true.
+  with_everyday_networks: false
 
 hazard_policy:
   # Explicit scope for high alerts: visible held sharp objects near the mouth in 2D, plus a knife or
@@ -165,7 +168,7 @@ food:
   enabled: true
   detector_labels: [banana, apple, sandwich, orange, broccoli, carrot, hot dog, pizza, donut, cake]
   min_detector_conf: 0.5
-  classifier_classes: [fruit]
+  classifier_classes: [fruit, food]
   classifier_min_conf: 0.8
   notify_phone: false
 
@@ -242,15 +245,32 @@ runtime:
 
 detector:
   weights: models/yolo11n-seg.pt       # CPU / weak devices
-  # Used instead when a CUDA GPU is available. Same live frame time as n on an RTX 3050 (about 80 ms with
-  # 1 person, 115 ms with 2) but finds far more small objects: 240 Open Images photos pasted at 40/60/90 px,
-  # found (with zoom pass) n 45/71/82% vs s 78/90/91%. --accurate selects yolo11m-seg (90/95/95%, ~130-180 ms).
-  weights_gpu: models/yolo11s-seg.pt
+  # Used instead when a CUDA GPU is available. Knives, forks and scissors found at the 0.35 threshold in 640 Open Images
+  # photos YOLO never trained on (832 objects, 23/12/2026): n 67%, s 80%, m 86%. The m file costs 10 to 30 ms more per
+  # frame than s on an RTX 3050 laptop. s is used if the m file is missing, if one pass takes longer than gpu_max_ms at
+  # start-up, and, in the live demo, from the moment more than a third of the last 60 frames came too late.
+  # --fast always takes s, --accurate always m.
+  weights_gpu: models/yolo11m-seg.pt
+  weights_gpu_fast: models/yolo11s-seg.pt
+  gpu_max_ms: 100
   min_conf: 0.5             # people
   # Objects: thin/small items (fork, knife, spoon) often score 0.3-0.5 with yolo11n. Objects below
   # quality.min_candidate_mask_conf are never used; between that and min_mask_conf they can only
   # raise CAUTION. UNTUNED starting value (2026-10-09): validate false alarms per hour on dev sessions.
   object_min_conf: 0.35
+  # Weak YOLO boxes named like cutlery, scissors or pens are used only when the crop classifier agrees
+  # (src/childsafe/vision/second_opinion.py). How much each counts is fitted per classifier and kept in its checkpoint;
+  # that and min_joint come from development photos (scripts/evaluate_everyday.py --fit), never from the scored parts.
+  second_opinion:
+    enabled: true
+    from_conf: 0.10
+    weak_labels: [fork, knife, scissors, pen, spoon]   # YOLO's names worth asking about (its toothbrush counts as pen)
+    labels: [fork, knife, scissors, pen]               # names the second look can give
+    min_joint: 0.5
+    max_boxes: 6
+    reuse_ms: 300             # an answer about a box that has hardly moved is used again; asking every frame made 13% more
+                              # frames too old (runtime.stale_frame_s) on the demo laptop
+    max_ms: 25               # a slow computer asks about fewer boxes per frame
   device: auto              # GPU when available (yolo11n-seg ~13 ms on RTX 3050 vs ~72 ms on CPU)
   # Without CUDA, auto uses the GPU built into Intel processors once scripts/setup_intel_gpu.py has run.
   imgsz: 640

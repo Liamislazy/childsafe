@@ -16,7 +16,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'src'))
 from childsafe.classifier.memory import ObjectMemory
-from childsafe.config import MOBILENET_CHECKPOINT, ROOT, load_config
+from childsafe.config import ROOT, live_checkpoint, load_config
 from childsafe.data.example_photos import photo_crops
 from childsafe.vision.detection import LABEL_ALIASES
 from childsafe.vision.object_classifier import ObjectClassifier
@@ -38,8 +38,9 @@ def build(clf, crops, cfg, per_object=20, extra=(), min_photos=5):
             continue
         count[name] = count.get(name, 0) + 1
         rgb = np.asarray(crop)
+        whole = (0, 0, rgb.shape[1], rgb.shape[0]) if clf.context else None      # framed as the app will frame the object
         for view in (rgb, np.ascontiguousarray(rgb[:, ::-1])):      # and its mirror image
-            features.append(clf.logits_and_features(view)[1][0])
+            features.append(clf.logits_and_features(view, whole)[1][0])
             labels.append(name)
     few = {n for n in count if count[n] < min_photos}               # one or two photos are too few to trust
     if not set(count) - few:
@@ -55,7 +56,7 @@ def build(clf, crops, cfg, per_object=20, extra=(), min_photos=5):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--photos', type=Path, default=ROOT / 'data/memory_photos')
-    ap.add_argument('--ckpt', type=Path, default=MOBILENET_CHECKPOINT)
+    ap.add_argument('--ckpt', type=Path, default=live_checkpoint())
     ap.add_argument('--out', type=Path, default=None, help='default: object_memory.file of the config')
     ap.add_argument('--per-object', type=int, default=20)
     ap.add_argument('--danger', nargs='*', default=[], help='names of further dangerous objects')
@@ -64,6 +65,9 @@ def main():
         raise SystemExit(f'no folder {args.photos}: make one sub-folder per object with close-up photos in it')
     cfg = load_config()
     clf = ObjectClassifier(str(args.ckpt))
+    if clf.second_opinion and not cfg['object_memory'].get('with_everyday_networks'):
+        print('Note: this network does worse with a memory, so the app will not use the file unless '
+              'object_memory.with_everyday_networks is true (docs/bo_nho_mau.md).')
     memory, count = build(clf, photo_crops(args.photos), cfg, args.per_object, args.danger)
     out = args.out or Path(cfg['object_memory']['file'])
     out.parent.mkdir(parents=True, exist_ok=True)

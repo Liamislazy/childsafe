@@ -212,3 +212,9 @@ def test_full_speed_takes_effect_on_windows_and_never_raises():
     code = 'from childsafe.runtime.resources import prefer_speed; print(prefer_speed())'
     out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)  # not this process
     assert out.returncode == 0 and out.stdout.strip() == str(sys.platform == 'win32')
+
+
+def test_processor_speed_is_a_plausible_percentage_or_unknown():
+    from childsafe.runtime.resources import processor_speed
+    speed = processor_speed()
+    assert speed is None or 5 < speed < 1000

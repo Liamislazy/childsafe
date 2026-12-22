@@ -122,10 +122,17 @@ class MemoryClassifier:
         self.classes, self.unsafe, self.unknown, self._index = join_classes(
             base.classes, base.unsafe, base.unknown, memory)
         self._keep_from = food_from
+        self.second_opinion = getattr(base, 'second_opinion', None)
         self._keep = [i for i, n in enumerate(base.classes) if n in food and n not in memory.names]
 
     def probabilities(self, rgb, box=None):
         return self(rgb, box, full=True)
+
+    def speed_up(self):
+        self.base.speed_up()
+
+    def batch(self, rgb, boxes):
+        return np.stack([self.probabilities(rgb, b) for b in boxes])
 
     def __call__(self, rgb, box=None, full=False):
         from childsafe.classifier.calibration import softmax
@@ -144,6 +151,10 @@ def with_memory(base, cfg):
     from childsafe.evaluation.sessions import file_hash
     file = cfg.get('object_memory', {}).get('file')
     if not file or not Path(file).is_file():
+        return base
+    if getattr(base, 'second_opinion', None) and not cfg['object_memory'].get('with_everyday_networks'):
+        print(f'object memory {file} not used: this network learned from everyday photos and does worse with it '
+              '(docs/bo_nho_mau.md)')
         return base
     try:
         food = cfg.get('food', {})

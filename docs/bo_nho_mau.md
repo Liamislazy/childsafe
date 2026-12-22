@@ -2,6 +2,8 @@
 
 App so vật trước camera với các ảnh mẫu đã xem. Vật càng giống ảnh mẫu thì câu trả lời của bộ nhớ càng nặng ký; vật lạ thì vẫn theo mô hình gốc.
 
+> **Từ 23/12/2026 bộ nhớ mẫu tắt sẵn.** App dùng mạng mới, đã học thêm ảnh đời thường. Với mạng này, bộ nhớ làm kết quả kém đi: đúng tên giảm từ 85,0% xuống 75,4% trên bài nháp. Bộ nhớ vẫn dùng được với mạng cũ (`--model "cũ=outputs/kaggle_v3/childsafe/outputs/runs/mobilenetv3_large_100_group/best.pt"`), và tự bật nếu file bộ nhớ được dựng từ mạng đó. Muốn thử với mạng mới thì đặt `object_memory.with_everyday_networks: true` trong `configs/default.yaml` rồi dựng lại bộ nhớ.
+
 ## Cách làm
 
 1. Tạo thư mục `data/memory_photos`, trong đó mỗi loại vật một thư mục con: `knife`, `fork`, `spoon`, `scissors`, `fruit`, `coin`, `pen`... Vật nào mô hình đã có tên thì dùng đúng tên tiếng Anh đó.

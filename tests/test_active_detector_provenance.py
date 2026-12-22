@@ -16,7 +16,7 @@ def test_gpu_session_records_selected_weights_not_cpu_default(tmp_path, monkeypa
         path.write_bytes(path.name.encode())
     monkeypatch.setattr(torch.cuda, 'is_available', lambda: True)
     cfg = load_config()
-    cfg['detector'].update(weights=str(base), weights_gpu=str(gpu), device='auto')
+    cfg['detector'].update(weights=str(base), weights_gpu=str(gpu), weights_gpu_fast=None, device='auto')
     directory = create_session(tmp_path/'sessions', 'dev01', 'dev', ['adult1'],
                                'elevated', cfg, ckpt, consent_confirmed=True)
     manifest = json.loads((directory/'manifest.json').read_text())
@@ -25,6 +25,10 @@ def test_gpu_session_records_selected_weights_not_cpu_default(tmp_path, monkeypa
     gpu.unlink()
     selection = describe_selection(cfg['detector'])
     assert selection['fallback'] and selection['file'] == 'n.pt'
+    fast = tmp_path / 'fast.pt'
+    fast.write_bytes(b'fast')
+    selection = describe_selection(dict(cfg['detector'], weights_gpu_fast=str(fast)))
+    assert selection['fallback'] and selection['file'] == 'fast.pt'
 
 
 def test_web_keeps_pipeline_selected_hash(tmp_path, monkeypatch):
@@ -33,7 +37,7 @@ def test_web_keeps_pipeline_selected_hash(tmp_path, monkeypatch):
     ckpt.write_bytes(b'local classifier fixture')
     chosen_hash = 'b'*64
     monkeypatch.setattr(web, 'ObjectClassifier', lambda path: object())
-    monkeypatch.setattr(web, 'FramePipeline', lambda *a, **kw: SimpleNamespace(
+    monkeypatch.setattr(web, 'FramePipeline', lambda *a, **kw: SimpleNamespace(change_detector_when_late=lambda: None,
         provenance={'detector_sha256': chosen_hash, 'config_sha256':'c'*64, 'code_sha256':'d'*64},
         detector_selection={'file':'s.pt','fallback':False}))
     demo = web.RuntimeDemo(load_config(), {'fixture':str(ckpt)})

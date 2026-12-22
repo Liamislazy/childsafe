@@ -75,6 +75,13 @@ class FusedClassifier:
     def probabilities(self, rgb, box=None):
         return pool([m.probabilities(rgb, box) for m in self.members])
 
+    def speed_up(self):
+        for m in self.members:
+            m.speed_up()
+
+    def batch(self, rgb, boxes):
+        return pool([m.batch(rgb, boxes) for m in self.members])
+
     def __call__(self, rgb, box=None):
         return describe(self.probabilities(rgb, box), self)
 

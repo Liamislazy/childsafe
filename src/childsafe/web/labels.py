@@ -40,7 +40,7 @@ REASONS = {
 
 FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 'orange':'cam', 'broccoli':'bông cải',
               'carrot':'cà rốt', 'hot dog':'xúc xích', 'pizza':'pizza', 'donut':'bánh vòng', 'cake':'bánh ngọt',
-              'fruit':'trái cây'}
+              'fruit':'trái cây', 'food':'đồ ăn'}
 
 AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 

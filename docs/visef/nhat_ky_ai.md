@@ -15,10 +15,11 @@ Bản nháp do Claude lập từ lịch sử mã nguồn và phiên làm việc.
 | 22/12/2026 | Tìm bài báo, đề xuất kiến trúc hợp nhất nhiều mạng và nhiều góc nhìn, viết phép hiệu chuẩn giới hạn bỏ sót theo vật, chạy đánh giá trên điểm số đã lưu. Bản mô tả ở `docs/visef/kien_truc.md`. | |
 | 22/12/2026 | Viết bộ dự đoán vật sắp tới miệng (47 bộ lọc Kalman), bộ mô phỏng cử động tay, thuật toán bầy sói xám và hai cách so sánh; tinh chỉnh và chấm trên mô phỏng. Tìm mẫu webcam. | |
 | 22/12/2026 | Tìm kỹ thuật mới, viết bộ nhớ mẫu (nhận vật theo ảnh mẫu), phát hiện và sửa lỗi app chỉ nhìn khúc giữa của vật dài, đo trên ảnh Open Images, so YOLO26 với YOLO11. Đo webcam mới, sửa cách mở webcam để đạt 30 hình/giây, thêm ô chọn camera trên trang demo. Tìm nguyên nhân demo bỏ sót vật (kết quả trễ quá 0,25 giây bị loại) và tắt việc Windows giảm tốc chương trình chạy nền. | |
+| 23/12/2026 | Chạy qua đêm theo yêu cầu của nhóm. Chọn và tải 51.800 vật từ Open Images và COCO (bỏ ảnh gắn nhãn hoặc lời tả có trẻ em), viết cách cắt ảnh có bối cảnh, huấn luyện ConvNeXt-Small và MobileNetV3 trên Colab, bốn mạng so sánh trên Kaggle. Viết "ý kiến thứ hai" cho khung YOLO yếu và luật cộng xác suất các tên nguy hiểm; khớp trọng số, ngưỡng và chọn mạng trên bài nháp; chấm một lần trên phần để dành. Tìm lỗi làm chậm và sửa, cho app tự đổi sang YOLO nhỏ khi bị trễ, tắt bộ nhớ mẫu với mạng mới. | |
 
 ## Việc AI không làm
 
-- Không đo với hai camera thật, không gán nhãn, không chọn ngưỡng, không kết luận.
+- Không đo với hai camera thật, không gán nhãn, không kết luận. Không chọn ngưỡng cảnh báo; riêng trọng số và ngưỡng của "ý kiến thứ hai" (23/12) do AI khớp trên bài nháp.
 - Mọi con số trong `docs/stereo_hai_camera.md` là mô phỏng, không được ghi vào báo cáo như kết quả đo.
 
 ## Nhóm cần tự giải thích được

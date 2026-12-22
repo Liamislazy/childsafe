@@ -27,6 +27,13 @@ def test_low_category_confidence_never_becomes_safe_and_replays():
     assert offline.level.tolist()==[o['level'] for o in outputs]
     assert offline.obj_status.tolist()==[o['obj_status'] for o in outputs]
 
+def test_knife_or_fork_is_dangerous_even_when_the_name_is_unsure():
+    status=lambda **o: AlertProcessor(load_config()).step(feature(0)|{'schema_version':2,'detector_ok':True,'classifier_ok':True},{'p_unsafe_raw':.95,'p_unsafe_cal':.95,'obj_class':'knife','obj_conf':.5}|o)['obj_status']
+    assert status()=='unsafe'                                    # knife .5 + fork .45: dangerous either way
+    assert status(p_unsafe_raw=.65,p_unsafe_cal=.65)=='uncertain'
+    assert status(obj_class='other')=='uncertain'
+    assert status(p_unsafe_raw=.05,p_unsafe_cal=.05,obj_class='spoon')=='uncertain'   # harmless still needs a sure name
+
 def test_legacy_other_is_unknown_even_if_mapped_safe():
     cfg=load_config(); p=AlertProcessor(cfg)
     out=p.step(feature(0),{'p_unsafe_raw':.01,'p_unsafe_cal':.01,'obj_class':'other','obj_conf':.99})

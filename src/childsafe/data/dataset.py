@@ -25,7 +25,7 @@ class Letterbox:
 
 
 def train_transform(size: int, robust: bool = False, preprocessing: str = "center_crop"):
-    if preprocessing not in ('center_crop','letterbox'):
+    if preprocessing not in ('center_crop','letterbox','context'):   # context: the caller cuts wider, see data/everyday.in_context
         raise ValueError('unsupported checkpoint preprocessing')
     tf = [Letterbox(size) if preprocessing == "letterbox" else T.RandomResizedCrop(size, scale=(0.6, 1.0)),
           T.RandomHorizontalFlip(),
@@ -39,9 +39,9 @@ def train_transform(size: int, robust: bool = False, preprocessing: str = "cente
 
 
 def eval_transform(size: int, corruption: tuple[str, int] | None = None, preprocessing: str = "center_crop"):
-    if preprocessing not in ('center_crop','letterbox'):
+    if preprocessing not in ('center_crop','letterbox','context'):   # context: the caller cuts wider, see data/everyday.in_context
         raise ValueError('unsupported checkpoint preprocessing')
-    tf = [Letterbox(size)] if preprocessing == "letterbox" else [T.Resize(int(size * 1.14)), T.CenterCrop(size)]
+    tf = [Letterbox(size)] if preprocessing != "center_crop" else [T.Resize(int(size * 1.14)), T.CenterCrop(size)]
     if corruption and corruption[1] > 0:
         tf.append(FixedCorruption(*corruption))
     tf += [T.ToTensor(), T.Normalize(MEAN, STD)]

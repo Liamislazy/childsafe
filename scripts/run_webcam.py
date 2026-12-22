@@ -18,7 +18,7 @@ import pandas as pd
 
 from childsafe.alerts.event_log import EventLogger
 from childsafe.alerts.processor import LEVEL_NAMES, Components
-from childsafe.config import MOBILENET_CHECKPOINT, load_config
+from childsafe.config import live_checkpoint, load_config
 from childsafe.pipeline import FramePipeline
 from childsafe.runtime.source import VideoSource
 from childsafe.runtime import configure_runtime
@@ -59,11 +59,11 @@ def draw(frame, lm, out, fps):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--ckpt", default=str(MOBILENET_CHECKPOINT),
-                    help="local checkpoint; defaults to MobileNetV3-Large (group split, 10 classes)")
+    ap.add_argument("--ckpt", help="local checkpoint; default: the live network for this machine (childsafe.config.live_checkpoint)")
     ap.add_argument("--no-classifier", action="store_true")
     ap.add_argument("--accurate", action="store_true",
-                    help="GPU: use the larger yolo11m-seg detector (best for far objects; ~130-180 ms per frame)")
+                    help="GPU: keep the larger yolo11m-seg detector even if this card is slow")
+    ap.add_argument("--fast", action="store_true", help="GPU: use the smaller networks (yolo11s-seg, MobileNetV3): faster, but they miss more")
     ap.add_argument("--single-person", action="store_true",
                     help="follow only the largest person (ignore photos/screens/small faces in view)")
     ap.add_argument("--config", default=None)
@@ -76,6 +76,7 @@ def main():
                     help="alert for everyone, adults included (an adult acts out a child)")
     ap.add_argument("--max-people", type=int, help="most people tracked at once (1-10; default from config: 6)")
     args = ap.parse_args()
+    args.ckpt = args.ckpt or str(live_checkpoint(args.fast))
 
     cfg = load_config(args.config)
     configure_runtime(cfg)
@@ -88,7 +89,9 @@ def main():
             raise SystemExit('--max-people must be between 1 and 10')
         cfg['runtime']['max_people'] = args.max_people
     if args.accurate:
-        cfg['detector']['weights_gpu'] = str(Path(cfg['detector']['weights']).with_name('yolo11m-seg.pt'))
+        cfg['detector']['gpu_max_ms'] = None
+    if args.fast:
+        cfg['detector']['weights_gpu'] = cfg['detector']['weights_gpu_fast']
     rc = cfg["runtime"]
     ckpt = None if args.no_classifier else args.ckpt
     if ckpt is not None and not Path(ckpt).is_file():
