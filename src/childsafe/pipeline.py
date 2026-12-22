@@ -79,6 +79,7 @@ class FramePipeline:
                                      primary_only=cfg.get('runtime', {}).get('primary_person_only', False))
         self.states: dict[int,PersonState] = {}
         self.session_id = 0
+        self.geometry_inputs = {}
         # Creating a MediaPipe face+hand landmarker costs ~0.4 s. Ambiguous (overlapping) people get a
         # new temporary ID on every frame, so creating one per ID stalled the loop to >1 s per frame
         # and the 0.25 s continuity rule then reset all alert history. Instances are pooled instead:
@@ -302,6 +303,7 @@ class FramePipeline:
         start = time.perf_counter()
         self.timings = {}
         self.detector_calls,self.roi_passes,self.roi_budget_skips=0,0,0
+        self.geometry_inputs = {}
         import copy
         prior_processors = ({pid:copy.deepcopy(state['processor']) for pid,state in self.states.items()}
                             if processing_deadline is not None else {})
@@ -485,6 +487,9 @@ class FramePipeline:
                 self._clear_classification(state)
                 state['geometry'].__init__()
                 state['mask_evidence'].reset()
+            # Full-size pixels for the two-camera check; replaced on every frame, never stored.
+            if lm is not None:
+                self.geometry_inputs[pid] = (obj.mask if obj is not None else None, lm.hands)
             raw_proximity=proximity if proximity is not None else object_proximity(obj,lm,f,self.cfg.get('quality',{}))
             f.update(state['mask_evidence'].apply(obj,t,raw_proximity))
             if f['mask_reliable'] and not f['mask_temporally_stable']:

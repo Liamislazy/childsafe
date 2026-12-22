@@ -1,0 +1,25 @@
+# Nhật ký hỗ trợ AI (bản nháp)
+
+Bản nháp do Claude lập từ lịch sử mã nguồn và phiên làm việc. Nhóm phải kiểm tra, bổ sung các lần dùng AI khác và tự điền cột "Nhóm đã làm". Đừng nộp khi còn ô trống.
+
+| Ngày | AI đã làm | Nhóm đã làm (đọc hiểu, sửa, quyết định) |
+|---|---|---|
+| 21/12/2026 | Viết mã tính khoảng cách 3D từ hai camera, công cụ hiệu chuẩn và công cụ thử trực tiếp. Viết test mô phỏng. | |
+| 21/12/2026 | Chạy lại bộ dò trên video 24 giây có sẵn với 4 cấu hình và đếm số dòng. | |
+| 22/12/2026 | Tìm lỗi ghép nhầm đầu vật trong mã ngày 21/12. Thay bằng phép kiểm đường viền từ hai ảnh. | |
+| 22/12/2026 | Viết phần ghép khung, đo tải, đo lệch giờ, và phép kiểm khi camera B mất miệng theo mô tả ngày 24/12 trong kế hoạch của nhóm. | |
+| 22/12/2026 | Viết công cụ kiểm hiệu chuẩn, xáo thứ tự lượt, chấm cặp, chấm sự kiện và phiếu 27/12. Mức đạt để trống cho nhóm điền. | |
+| 22/12/2026 | Viết hướng dẫn chạy và bản nháp nhật ký này. | |
+
+## Việc AI không làm
+
+- Không đo với hai camera thật, không gán nhãn, không chọn ngưỡng, không kết luận.
+- Mọi con số trong `docs/stereo_hai_camera.md` là mô phỏng, không được ghi vào báo cáo như kết quả đo.
+
+## Nhóm cần tự giải thích được
+
+1. Vì sao một camera không phân biệt được vật ở miệng với vật ở trước miệng.
+2. Hiệu chuẩn tìm ra những gì, và vì sao phải kiểm ở vị trí mới bằng thước.
+3. Vì sao phép kiểm chỉ được nói "chắc chắn xa", còn lại phải giữ cảnh báo gốc.
+4. Hai khung hình lệch giờ gây sai thế nào, và phép kiểm chừa sai số ra sao.
+5. Khi B mất miệng, độ sâu của miệng lấy từ đâu và vì sao có hạn dùng.

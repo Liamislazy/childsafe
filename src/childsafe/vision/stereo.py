@@ -145,3 +145,284 @@ def mouth_object_distance(cal: StereoCalibration, mouth1, mouth2, tip1, tip2, ma
                 stereo_mouth_reproj_px=em, stereo_tip_reproj_px=eo,
                 stereo_mouth_depth_mm=float(M[2]) if M is not None else math.nan,
                 stereo_tip_depth_mm=float(O[2]) if O is not None else math.nan)
+
+
+def _ball(max_mm, step_mm, _cache={}):
+    """Grid offsets inside a ball, sorted by radius (cached: the same ball is used every frame)."""
+    key = (float(max_mm), float(step_mm))
+    if key not in _cache:
+        n = int(math.ceil(max_mm / step_mm))
+        g = np.arange(-n, n + 1) * float(step_mm)
+        off = np.stack(np.meshgrid(g, g, g, indexing='ij'), -1).reshape(-1, 3)
+        radius = np.linalg.norm(off, axis=1)
+        order = np.argsort(radius, kind='stable')
+        order = order[radius[order] <= max_mm]
+        _cache.clear()
+        _cache[key] = (off[order], radius[order])
+    return _cache[key]
+
+
+def hull_distance(cal: StereoCalibration, mouth_xyz, mask1, mask2, max_mm=200., step_mm=10., margin_px=2.,
+                  hidden1=None, hidden2=None, motion_mm=0.) -> float:
+    """Lower bound (mm) on the distance from the mouth to an object seen as a mask in both views.
+
+    The object must lie where both masks allow it (its visual hull, Laurentini 1994, doi
+    10.1109/34.273735). The nearest such place to the mouth is therefore never farther than the
+    object itself. No point matching is needed, so it cannot mix up two different ends of an
+    object, which mouth_object_distance() can. Use a LARGE value as evidence that the object is
+    not at the mouth; a small value only means "cannot rule it out".
+
+    Everything uncertain is counted as possible object, which can only lower the result:
+    `margin_px` widens both masks, the grid spacing is subtracted, places outside an image
+    cannot be excluded by it, and `hidden1`/`hidden2` (boolean images) mark pixels where the
+    object could be covered, such as the hand holding it. `motion_mm` is how far the object may
+    have moved between the two frames: camera 2's mask is widened by that much, so the result
+    holds for the object as it was in camera 1's frame.
+    Not covered: a segmentation mask that misses part of a visible object, or a wrong mouth
+    position. rule_out_near() leaves room for the second.
+    Returns inf when nothing within `max_mm` is possible, nan when an input is missing.
+    """
+    if mouth_xyz is None or mask1 is None or mask2 is None or not np.any(mask1) or not np.any(mask2):
+        return math.nan
+    M = np.asarray(mouth_xyz, float).reshape(3)
+    if not np.isfinite(M).all():
+        return math.nan
+    half = step_mm * math.sqrt(3) / 2             # farthest any place is from its grid point
+    return _nearest(M, _views(cal, mask1, mask2, hidden1, hidden2, half, motion_mm), max_mm, step_mm, margin_px)
+
+
+def _views(cal, mask1, mask2, hidden1, hidden2, half, motion_mm):
+    """Per camera: distance of every pixel to where the object may be, plus what is needed to project."""
+    views = []
+    for mask, hidden, size, K, D, R, T, move in (
+            (mask1, hidden1, cal.size1, cal.K1, cal.D1, np.eye(3), np.zeros(3), 0.),
+            (mask2, hidden2, cal.size2, cal.K2, cal.D2, cal.R, cal.T, max(0., float(motion_mm)))):
+        if mask.shape != (size[1], size[0]):
+            raise ValueError(f'mask is {mask.shape[::-1]}, calibration is {tuple(size)}')
+        possible = np.asarray(mask, bool) if hidden is None else np.asarray(mask, bool) | np.asarray(hidden, bool)
+        away = cv2.distanceTransform((~possible).astype(np.uint8), cv2.DIST_L2, 5)
+        views.append((away, size, K, np.ravel(D), np.asarray(R, float), np.asarray(T, float).reshape(3), half + move))
+    return views
+
+
+def _nearest(M, views, max_mm, step_mm, margin_px):
+    off, radius = _ball(max_mm, step_mm)
+    half = step_mm * math.sqrt(3) / 2
+    # Nearest places first, so the search ends as soon as one place is possible in both views.
+    start = 0
+    while start < len(off):
+        stop = min(len(off), max(2000, start * 2))
+        keep = np.arange(start, stop)
+        for view in views:
+            keep = keep[_possible(M + off[keep], view, margin_px)]
+            if not len(keep):
+                break
+        if len(keep):
+            return max(0., float(radius[keep[0]]) - half)
+        start = stop
+    return math.inf
+
+
+def _possible(X, view, margin_px):
+    """Which places X (mm, camera-1 frame) this view cannot exclude, allowing the view's `room` mm around each."""
+    away, size, K, D, R, T, room = view
+    P = X @ R.T + T
+    z = P[:, 2]
+    ok = z <= room                                 # beside or behind the camera: cannot be excluded
+    front = np.flatnonzero(~ok)
+    # Same lens model as cv2.projectPoints, which is too slow here (it always builds a Jacobian).
+    k = np.zeros(8); k[:min(8, len(D))] = D[:8]
+    x, y = P[front, 0] / z[front], P[front, 1] / z[front]
+    r2 = x * x + y * y
+    radial = (1 + r2 * (k[0] + r2 * (k[1] + r2 * k[4]))) / (1 + r2 * (k[5] + r2 * (k[6] + r2 * k[7])))
+    xd = x * radial + 2 * k[2] * x * y + k[3] * (r2 + 2 * x * x)
+    yd = y * radial + k[2] * (r2 + 2 * y * y) + 2 * k[3] * x * y
+    u, v = K[0, 0] * xd + K[0, 2], K[1, 1] * yd + K[1, 2]
+    reach = max(K[0, 0], K[1, 1]) * room / np.maximum(z[front] - room, 1.) * 1.2 + margin_px
+    inside = (u >= 0) & (u <= size[0] - 1) & (v >= 0) & (v <= size[1] - 1)
+    hit = ~inside
+    hit[inside] = away[np.rint(v[inside]).astype(int), np.rint(u[inside]).astype(int)] <= reach[inside]
+    ok[front] = hit
+    return ok
+
+
+def outline_gap_mm(cal: StereoCalibration, mask1, mask2, depth_mm) -> float:
+    """How badly the two outlines fail to be one object (mm at `depth_mm`); near 0 when they match.
+
+    Planes through both camera centres cut an object from one edge to the other. For one whole
+    object that range of planes is the same in both views (epipolar tangency). It differs when the
+    views picked different objects, or when one end is hidden or missing from a mask. An end
+    hidden ALONG such a plane (parallel to the line between the cameras) does not show up here.
+    """
+    base = -np.asarray(cal.R).T @ np.asarray(cal.T, float).reshape(3)      # camera 2 centre, camera-1 frame
+    base = base / np.linalg.norm(base)
+    up = np.cross(base, [0., 0., 1.]) if abs(base[2]) < .9 else np.cross(base, [0., 1., 0.])
+    up /= np.linalg.norm(up)
+    ahead = np.cross(up, base)
+    ends = []
+    for mask, K, D, R in ((mask1, cal.K1, cal.D1, np.eye(3)), (mask2, cal.K2, cal.D2, np.asarray(cal.R))):
+        contours, _ = cv2.findContours(np.asarray(mask, np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+        if not contours:
+            return math.nan
+        px = np.concatenate(contours).reshape(-1, 1, 2).astype(np.float64)
+        ray = np.column_stack([cv2.undistortPoints(px, K, D).reshape(-1, 2), np.ones(len(px))]) @ R
+        angle = np.arctan2(ray @ up, ray @ ahead)
+        angle = (angle + math.pi / 2) % math.pi - math.pi / 2              # a plane, not a half-plane
+        ends.append((angle.min(), angle.max()))
+    return float(depth_mm * max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])))
+
+
+def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_mm, gap_s, hidden1=None, hidden2=None,
+                  max_speed_mm_s=1000., max_gap_s=.05, max_reproj_px=8., mouth_error_mm=15., max_outline_gap_mm=15., score_ok=True, same_name=True) -> dict:
+    """Can the two views prove the object is farther than `near_mm` from the mouth?
+
+    verdict 'far'      the object cannot be within near_mm: camera 1's "near" was an overlap
+            'possible' it may be near, so the single-camera decision stands
+            'unknown'  not enough evidence (`reason` says why), so that decision stands too
+    Only 'far' may ever argue against an alert. The default allowances are UNTUNED starting values
+    without a source: replace them with measured ones (hand speed and mouth error on dev trials).
+    """
+    out = dict(verdict='unknown', reason='', hull_mm=math.nan, mouth_reproj_px=math.nan,
+               outline_gap_mm=math.nan, gap_ms=float(gap_s) * 1000)
+    if not math.isfinite(gap_s) or abs(gap_s) > max_gap_s:
+        return {**out, 'reason': 'frames too far apart in time'}
+    if not score_ok:
+        return {**out, 'reason': 'object mask not reliable'}
+    if not same_name:
+        return {**out, 'reason': 'cameras name different objects'}
+    if mask1 is None or mask2 is None or not np.any(mask1) or not np.any(mask2):
+        return {**out, 'reason': 'object not seen by both cameras'}
+    M, err = triangulate(cal, mouth1, mouth2)
+    out['mouth_reproj_px'] = err
+    if M is None:
+        return {**out, 'reason': 'mouth not seen by both cameras'}
+    if err > max_reproj_px:
+        return {**out, 'reason': 'mouth points disagree between cameras'}
+    motion = abs(gap_s) * max_speed_mm_s
+    out['outline_gap_mm'] = outline_gap_mm(cal, mask1, mask2, float(np.linalg.norm(M)))
+    if not out['outline_gap_mm'] <= max_outline_gap_mm + motion:
+        return {**out, 'reason': 'the two masks are not the same whole object'}
+    need = near_mm + mouth_error_mm
+    d = hull_distance(cal, M, mask1, mask2, max_mm=max(200., need + 60.), hidden1=hidden1, hidden2=hidden2,
+                      motion_mm=motion)
+    return {**out, 'hull_mm': d, 'verdict': 'far' if d > need else 'possible'}
+
+
+def hand_region(hands, size, grow=.35):
+    """Pixels a hand may cover: the filled outline of each hand's 21 points, grown by `grow` hand sizes."""
+    region = np.zeros((size[1], size[0]), np.uint8)
+    for hand in hands or ():
+        pts = np.asarray(hand, float)[:, :2]
+        if not np.isfinite(pts).all():
+            continue
+        hull = cv2.convexHull(np.round(pts).astype(np.int32))
+        cv2.fillConvexPoly(region, hull, 1)
+        width = max(1, int(round(grow * float(np.ptp(pts, axis=0).max()))))
+        cv2.polylines(region, [hull], True, 1, 2 * width)
+    return region.astype(bool)
+
+
+def rule_out_from_anchor(cal: StereoCalibration, mouth1, anchor_xyz, age_s, mask1, mask2, *, near_mm, gap_s,
+                         hidden1=None, hidden2=None, max_speed_mm_s=1000., max_gap_s=.05, max_age_s=.5,
+                         head_speed_mm_s=300., mouth_error_mm=15., depth_error_mm=20., max_outline_gap_mm=15.,
+                         head_mm=100., score_ok=True, same_name=True) -> dict:
+    """rule_out_near() for when camera 2 has lost the mouth but still sees the whole object.
+
+    Camera 1 still gives the direction of the mouth; `anchor_xyz` is the last place both cameras
+    agreed on, `age_s` seconds ago. The mouth can be anywhere on camera 1's ray within
+    depth_error_mm + head_speed_mm_s * age_s of the anchor's depth; the object must be ruled out
+    for all of it. Camera 2 usually loses the mouth because the head turned, and then the head can
+    also cover the end of the object that is at the mouth, so an object whose mask comes within
+    `head_mm` of the anchor in camera 2 gives 'unknown'. All defaults are UNTUNED.
+    """
+    out = dict(verdict='unknown', reason='', hull_mm=math.nan, mouth_reproj_px=math.nan,
+               outline_gap_mm=math.nan, gap_ms=float(gap_s) * 1000)
+    if not math.isfinite(gap_s) or abs(gap_s) > max_gap_s:
+        return {**out, 'reason': 'frames too far apart in time'}
+    if not score_ok:
+        return {**out, 'reason': 'object mask not reliable'}
+    if not same_name:
+        return {**out, 'reason': 'cameras name different objects'}
+    if mask1 is None or mask2 is None or not np.any(mask1) or not np.any(mask2):
+        return {**out, 'reason': 'object not seen by both cameras'}
+    if anchor_xyz is None or not math.isfinite(age_s) or age_s < 0:
+        return {**out, 'reason': 'no earlier 3-D mouth position'}
+    if age_s > max_age_s:
+        return {**out, 'reason': 'last 3-D mouth position too old'}
+    if not np.isfinite(np.asarray(mouth1, float)).all():
+        return {**out, 'reason': 'mouth not seen by camera 1'}
+    M = np.asarray(anchor_xyz, float).reshape(3)
+    ray = np.append(cv2.undistortPoints(np.asarray(mouth1, float).reshape(1, 1, 2), cal.K1, cal.D1).ravel(), 1.)
+    moved = head_speed_mm_s * age_s
+    if np.linalg.norm(ray * M[2] - M) > moved + mouth_error_mm:
+        return {**out, 'reason': 'mouth moved too far since the last 3-D position'}
+    motion = abs(gap_s) * max_speed_mm_s
+    out['outline_gap_mm'] = outline_gap_mm(cal, mask1, mask2, float(np.linalg.norm(M)))
+    if not out['outline_gap_mm'] <= max_outline_gap_mm + motion:
+        return {**out, 'reason': 'the two masks are not the same whole object'}
+    in2 = np.asarray(cal.R) @ M + np.asarray(cal.T, float).reshape(3)
+    if in2[2] <= 0:
+        return {**out, 'reason': 'mouth is not in front of camera 2'}
+    centre = cv2.projectPoints(M.reshape(1, 3), cv2.Rodrigues(np.asarray(cal.R, float))[0],
+                               np.asarray(cal.T, float).reshape(3, 1), cal.K2, cal.D2)[0].ravel()
+    ys, xs = np.nonzero(mask2)
+    if np.hypot(xs - centre[0], ys - centre[1]).min() <= (head_mm + moved) * cal.K2[0, 0] / in2[2]:
+        return {**out, 'reason': 'head may cover part of the object in camera 2'}
+    reach = depth_error_mm + moved
+    depths = np.linspace(M[2] - reach, M[2] + reach, max(3, int(math.ceil(2 * reach / 20.)) + 1))
+    need = near_mm + mouth_error_mm + float(np.linalg.norm(ray)) * (depths[1] - depths[0]) / 2
+    step = 10.
+    views = _views(cal, mask1, mask2, hidden1, hidden2, step * math.sqrt(3) / 2, motion)
+    d = math.inf
+    for z in depths:
+        d = min(d, _nearest(ray * z, views, need + 2 * step, step, 2.))
+        if d <= need:
+            break
+    return {**out, 'hull_mm': d, 'verdict': 'far' if d > need else 'possible'}
+
+
+class MouthCheck:
+    """Runs both versions of the check on the same frames and remembers the last 3-D mouth.
+
+    'both'    only decides while both cameras see the mouth
+    'anchor'  the same, and also tries rule_out_from_anchor() when only camera 1 sees it
+    """
+    def __init__(self, cal: StereoCalibration, near_mm, max_reproj_px=8., **anchor_limits):
+        self.cal, self.near_mm, self.max_reproj_px, self.limits = cal, near_mm, max_reproj_px, anchor_limits
+        self.anchor = None                              # (time, person, xyz)
+
+    def update(self, t, person, mouth1, mouth2, mask1, mask2, gap_s, **evidence) -> dict:
+        """`t` is camera 1's frame time; `person` identifies the tracks, so a new person drops the anchor."""
+        if self.anchor is not None and (self.anchor[1] != person or t < self.anchor[0]):
+            self.anchor = None
+        both = rule_out_near(self.cal, mouth1, mouth2, mask1, mask2, near_mm=self.near_mm, gap_s=gap_s,
+                             max_reproj_px=self.max_reproj_px, **evidence)
+        seen2 = bool(np.isfinite(np.asarray(mouth2, float)).all())
+        M, err = triangulate(self.cal, mouth1, mouth2)
+        max_gap = self.limits.get('max_gap_s', .05)
+        if M is not None and err <= self.max_reproj_px and math.isfinite(gap_s) and abs(gap_s) <= max_gap:
+            self.anchor = (t, person, M)
+        age = t - self.anchor[0] if self.anchor else math.nan
+        if seen2:                                       # a mouth that disagrees is a warning, not a lost mouth
+            return dict(both=both, anchor=both, mode='both', anchor_age_s=age)
+        extra = rule_out_from_anchor(self.cal, mouth1, self.anchor[2] if self.anchor else None, age, mask1, mask2,
+                                     near_mm=self.near_mm, gap_s=gap_s, **{**self.limits, **evidence})
+        return dict(both=both, anchor=extra, mode='anchor', anchor_age_s=age)
+
+
+def board_check(cal: StereoCalibration, corners1, corners2, pattern):
+    """Errors of one checkerboard position NOT used for calibration; None if it cannot be placed.
+
+    board_error_mm compares the outer corners' distances (sides and diagonals) with the real board.
+    """
+    pairs = [triangulate(cal, a, b) for a, b in zip(corners1.reshape(-1, 2), corners2.reshape(-1, 2))]
+    if any(X is None for X, _ in pairs):
+        return None
+    X = np.array([X for X, _ in pairs])
+    real = board_points(pattern, cal.square_mm)
+    cols = pattern[0]
+    outer = [0, cols - 1, len(X) - cols, len(X) - 1]
+    error = max(abs(np.linalg.norm(X[i] - X[j]) - np.linalg.norm(real[i] - real[j]))
+                for k, i in enumerate(outer) for j in outer[k + 1:])
+    return dict(reproj_px=max(e for _, e in pairs), board_error_mm=float(error),
+                depth_mm=float(X[:, 2].mean()), corner_xyz=X[0])
