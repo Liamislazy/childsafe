@@ -12,3 +12,6 @@ def configure_runtime(cfg):
     if threads:
         import torch
         torch.set_num_threads(threads)
+    if cfg.get('runtime', {}).get('full_speed'):
+        from .resources import prefer_speed
+        prefer_speed()

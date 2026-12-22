@@ -233,6 +233,7 @@ runtime:
   max_people: 6
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
+  full_speed: true          # Windows: do not let it slow the app down in the background (runtime/resources.py)
   stale_frame_s: 0.25
   camera_index: 0
   width: 1280

@@ -195,3 +195,20 @@ def test_detector_restores_cpu_budget_after_lazy_backend_initialization(monkeypa
     adapter.error = ''
     assert adapter.detect(RGB) == [] and adapter.ok
     assert current[0] == 2
+
+
+@pytest.mark.parametrize('asked', [True, False])
+def test_full_speed_is_asked_for_only_when_configured(monkeypatch, asked):
+    from childsafe.runtime import resources
+    calls = []
+    monkeypatch.setattr(resources, 'prefer_speed', lambda: calls.append(1))
+    configure_runtime({'runtime': {'full_speed': asked}})
+    assert len(calls) == asked
+
+
+def test_full_speed_takes_effect_on_windows_and_never_raises():
+    import subprocess
+    import sys
+    code = 'from childsafe.runtime.resources import prefer_speed; print(prefer_speed())'
+    out = subprocess.run([sys.executable, '-c', code], capture_output=True, text=True, timeout=60)  # not this process
+    assert out.returncode == 0 and out.stdout.strip() == str(sys.platform == 'win32')
