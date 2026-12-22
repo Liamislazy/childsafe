@@ -10,6 +10,7 @@ Bản nháp do Claude lập từ lịch sử mã nguồn và phiên làm việc.
 | 22/12/2026 | Viết phần ghép khung, đo tải, đo lệch giờ, và phép kiểm khi camera B mất miệng theo mô tả ngày 24/12 trong kế hoạch của nhóm. | |
 | 22/12/2026 | Viết công cụ kiểm hiệu chuẩn, xáo thứ tự lượt, chấm cặp, chấm sự kiện và phiếu 27/12. Mức đạt để trống cho nhóm điền. | |
 | 22/12/2026 | Viết hướng dẫn chạy và bản nháp nhật ký này. | |
+| 22/12/2026 | Tìm phần chạy chậm trên máy yếu giả lập (tắt GPU, 4 nhân tiết kiệm điện). Nạp sẵn model lúc khởi động, chạy song song model mặt và tay, tính độ sáng và độ nét bằng OpenCV. So 22 khung với bản cũ: cảnh báo giống nhau. Thử `channels_last` thấy không nhanh hơn nên bỏ. | |
 
 ## Việc AI không làm
 

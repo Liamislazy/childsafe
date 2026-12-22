@@ -95,7 +95,12 @@ class ElevatedQuality:
         roi = rgb[y0:y1, x0:x1] if x1 > x0 and y1 > y0 else rgb[:0, :0]
         # Same channel-mean gray and 4-neighbour Laplacian variance as before, computed with
         # OpenCV (about 2x faster on a 1280x720 frame).
-        gray = np.add.reduce(roi, axis=2, dtype=np.uint16).astype(np.float32) * np.float32(1/3)
+        if roi.size:
+            red, green, blue = cv2.split(roi)
+            total = cv2.add(cv2.add(red, green, dtype=cv2.CV_16U), blue, dtype=cv2.CV_16U)   # exact sum
+            gray = total.astype(np.float32) * np.float32(1/3)
+        else:
+            gray = np.zeros(roi.shape[:2], np.float32)
         brightness = float(cv2.mean(gray)[0]) if gray.size else 0.
         if min(gray.shape[:2]) > 2:
             lap = cv2.filter2D(gray, cv2.CV_32F, LAPLACE, borderType=cv2.BORDER_REPLICATE)[1:-1,1:-1]

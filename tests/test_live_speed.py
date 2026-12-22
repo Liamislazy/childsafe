@@ -3,6 +3,7 @@ import math
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from childsafe.config import load_config
 from childsafe.pipeline import FramePipeline
@@ -392,3 +393,53 @@ def test_detector_weights_follow_the_device(tmp_path, monkeypatch):
     assert select_weights(dict(dc, weights_gpu=str(tmp_path / 'missing.pt'))) == str(small)
     monkeypatch.setattr(torch.cuda, 'is_available', lambda: False)
     assert select_weights(dc) == str(small)                            # weak device -> small model
+
+
+# --- weak CPUs: same numbers, less waiting ---
+
+def test_gray_for_brightness_and_sharpness_is_bit_identical():
+    import cv2
+    rgb = np.random.default_rng(0).integers(0, 256, (97, 131, 3), np.uint8)
+    rgb[:5] = 255                                          # 3 x 255 must not saturate
+    old = np.add.reduce(rgb, axis=2, dtype=np.uint16).astype(np.float32) * np.float32(1 / 3)
+    r, g, b = cv2.split(rgb)
+    total = cv2.add(cv2.add(r, g, dtype=cv2.CV_16U), b, dtype=cv2.CV_16U)
+    assert np.array_equal(old, total.astype(np.float32) * np.float32(1 / 3))
+
+
+def test_hands_run_beside_the_face_and_a_failure_still_waits(monkeypatch):
+    import threading, time as clock
+    from types import SimpleNamespace
+    from concurrent.futures import ThreadPoolExecutor
+    from childsafe.vision.landmarks import LandmarkDetector
+    det = LandmarkDetector.__new__(LandmarkDetector)
+    det.worker, finished = ThreadPoolExecutor(1), threading.Event()
+    both = threading.Barrier(2, timeout=5)                 # only passes when the two models overlap
+
+    def hands(image):
+        both.wait(); clock.sleep(.05); finished.set()
+        return SimpleNamespace(hand_landmarks=[], handedness=[])
+
+    def face(image):
+        both.wait()
+        raise RuntimeError('face model failed')
+    det.hand, det.face = SimpleNamespace(detect=hands, close=lambda: None), SimpleNamespace(detect=face, close=lambda: None)
+    with pytest.raises(RuntimeError, match='face model failed'):
+        det.detect(np.zeros((8, 8, 3), np.uint8), 0.)
+    assert finished.is_set()                               # the image was not freed under a running model
+    det.close()
+
+
+def test_warm_up_fills_the_pool_and_survives_a_broken_model():
+    from types import SimpleNamespace
+    from childsafe.pipeline import FramePipeline
+    pipe = FramePipeline.__new__(FramePipeline)
+    seen = []
+    pipe._landmark_pool, pipe.tracker = [], SimpleNamespace(max_people=6)
+    pipe.detector, pipe.classifier, pipe.classifier_error = object(), None, ''
+    pipe.landmark_factory = lambda: SimpleNamespace(detect=lambda rgb, t: seen.append(rgb.shape))
+    pipe.warm_up(2)
+    assert len(pipe._landmark_pool) == 2 and seen == [(720, 1280, 3)] * 2
+    pipe._landmark_pool, pipe.landmark_factory = [], lambda: 1 / 0
+    pipe.warm_up(2)
+    assert pipe._landmark_pool == []
