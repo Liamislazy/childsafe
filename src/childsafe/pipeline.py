@@ -73,10 +73,13 @@ class FramePipeline:
         self.classifier, self.classifier_error = classifier, ''
         if classifier is None and ckpt:
             try:
+                from childsafe.classifier.memory import with_memory
                 from childsafe.vision.object_classifier import ObjectClassifier
-                self.classifier = ObjectClassifier(ckpt)
+                self.classifier = with_memory(ObjectClassifier(ckpt), cfg)
             except Exception as exc:
                 self.classifier_error = type(exc).__name__
+        if getattr(self.classifier, 'memory_sha256', None):
+            self.provenance['object_memory_sha256'] = self.classifier.memory_sha256
         self.tracker = PersonTracker(max_people=cfg.get('runtime', {}).get('max_people', 4),
                                      hold_s=cfg.get('runtime', {}).get('identity_hold_s', 3.),
                                      primary_only=cfg.get('runtime', {}).get('primary_person_only', False))

@@ -37,6 +37,8 @@ def load_config(path: str | Path | None = None) -> dict:
     for key in ('weights', 'weights_gpu', 'supplemental_weights'):
         if cfg.get('detector',{}).get(key):
             cfg['detector'][key] = str((ROOT / cfg['detector'][key]).resolve())
+    if cfg.get('object_memory', {}).get('file'):
+        cfg['object_memory']['file'] = str((ROOT / cfg['object_memory']['file']).resolve())
     return cfg
 
 

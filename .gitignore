@@ -29,6 +29,7 @@ Ultralytics/
 data/external/
 data/detector/
 data/supplement/
+data/memory_photos/
 .superdesign/tmp/
 android/.gradle/
 android/.kotlin/

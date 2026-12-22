@@ -25,6 +25,7 @@ from childsafe.alerts.processor import CAUTION, DANGER, LEVEL_NAMES, NORMAL, Ale
 from childsafe.data.corruptions import KINDS, corrupt
 from childsafe.vision.geometry import MOUTH, GeometryExtractor
 from childsafe.vision.landmarks import LandmarkDetector
+from childsafe.classifier.memory import with_memory
 from childsafe.vision.object_classifier import ObjectClassifier, hand_crop_box
 from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
@@ -163,7 +164,7 @@ class RuntimeDemo(Demo):
         self.cfg, self.lock = cfg, threading.Lock()
         self.live_name = next(iter(models))            # only the live model is loaded
         self.paths = {self.live_name: models[self.live_name]}
-        self.classifiers = {self.live_name: ObjectClassifier(self.paths[self.live_name])}
+        self.classifiers = {self.live_name: with_memory(ObjectClassifier(self.paths[self.live_name]), cfg)}
         self.pipeline = FramePipeline(cfg, None, classifier=self.classifiers[self.live_name])
         # The pipeline selects the active CPU/GPU weights. Do not replace its hash
         # with the configured CPU model when automatic selection used s/m on CUDA.

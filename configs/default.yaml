@@ -127,6 +127,11 @@ cascade:                    # D2
   classify_min_budget_s: 0.04 # skip optional crop classification rather than expire the whole frame
   crop_scale: 2.2           # hand crop = hand bbox * scale
 
+# Object memory: example photos the classifier compares each object with (scripts/build_memory.py,
+# docs/bo_nho_mau.md). Used when the file exists and was built with the same checkpoint; '' = off.
+object_memory:
+  file: outputs/memory/memory.npz
+
 hazard_policy:
   # Explicit scope for high alerts: visible held sharp objects near the mouth in 2D, plus a knife or
   # scissors held in a hand anywhere (rules.held_sharp_*).
@@ -228,6 +233,7 @@ runtime:
   max_people: 6
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
+  full_speed: true          # Windows: do not let it slow the app down in the background (runtime/resources.py)
   stale_frame_s: 0.25
   camera_index: 0
   width: 1280

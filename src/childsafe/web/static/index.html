@@ -156,6 +156,8 @@
         <button id="videoBtn" class="btn ghost">Chạy video có sẵn</button>
         <input id="videoFile" type="file" accept="video/*" hidden>
         <button id="resetBtn" class="btn ghost">Đặt lại cảnh báo</button>
+        <label>Camera
+          <select id="cameraSelect"><option value="">Mặc định của trình duyệt</option></select></label>
         <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
@@ -334,6 +336,28 @@ $('termsAccept').onclick = () => {
   start(pendingFile); pendingFile = null;
 };
 
+// Which camera: the browser's default, or the one picked here (remembered in this browser only).
+const CAMERA_KEY = 'childsafe_camera';
+let cameraId = '';
+try { cameraId = localStorage.getItem(CAMERA_KEY) || ''; } catch {}
+async function listCameras() {
+  const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) || [];
+  const found = all.filter(d => d.kind === 'videoinput' && d.deviceId);   // no ids before the first permission
+  const sel = $('cameraSelect'), wanted = stream?.getVideoTracks()[0]?.getSettings().deviceId || cameraId;
+  const options = found.map((d, i) => new Option(d.label || `Camera ${i + 1}`, d.deviceId));
+  if (wanted && !found.some(d => d.deviceId === wanted))
+    options.push(new Option(found.length ? 'Camera đã chọn (chưa cắm)' : 'Camera đã chọn lần trước', wanted));
+  sel.replaceChildren(new Option('Mặc định của trình duyệt', ''), ...options);
+  sel.value = wanted;
+}
+$('cameraSelect').onchange = () => {
+  cameraId = $('cameraSelect').value;
+  try { localStorage.setItem(CAMERA_KEY, cameraId); } catch {}
+  if ((running || starting) && !fileUrl) { stop(); start(); }             // another camera is a new session
+};
+navigator.mediaDevices?.addEventListener?.('devicechange', listCameras);
+listCameras();
+
 async function start(file=null) {
   if (starting) { stop(); return; }
   if (running) { stop(); return; }
@@ -359,8 +383,17 @@ async function start(file=null) {
     let acquired;
     try {
       // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
-      acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false });
-    } catch (e) { if (generation === runToken) { stop(); $("liveErr").textContent = "Không mở được camera: " + e.message; } return; }
+      // 30 fps: some USB webcams reach it at 720p only with compressed video, and give 10 otherwise.
+      acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 },
+        frameRate: { ideal: 30 }, ...(cameraId && { deviceId: { exact: cameraId } }) }, audio: false });
+    } catch (e) {
+      if (generation === runToken) {
+        stop();
+        $("liveErr").textContent = cameraId && ['OverconstrainedError', 'NotFoundError'].includes(e.name)
+          ? 'Không tìm thấy camera đã chọn. Cắm lại hoặc chọn camera khác.' : "Không mở được camera: " + e.message;
+      }
+      return;
+    }
     if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
     stream = acquired;
     for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
@@ -368,6 +401,7 @@ async function start(file=null) {
       stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
     });
     v.srcObject = stream;
+    listCameras();
   }
   $("liveErr").textContent = "";
   try { await v.play(); await cameraClock(false,generation); } catch(e) {
