@@ -1,3 +1,4 @@
+import pytest
 import time
 import numpy as np
 from childsafe.alerts.processor import AlertProcessor, DANGER
@@ -59,3 +60,28 @@ def test_reconnect_increments_source_session():
         assert len(sessions) >= 2
     finally:
         source.close()
+
+
+@pytest.mark.parametrize('takes_compressed', [True, False])
+def test_webcam_is_asked_for_compressed_video_and_a_refusal_still_opens_it(monkeypatch, takes_compressed):
+    import cv2
+    opened = []
+
+    class Camera:
+        def __init__(self, source, backend, wanted=None):
+            self.wanted, self.sets, self.released = wanted, {}, False
+            opened.append(self)
+        def isOpened(self): return self.wanted is None or takes_compressed
+        def set(self, key, value): self.sets[key] = value
+        def release(self): self.released = True
+    monkeypatch.setattr(cv2, 'VideoCapture', Camera)
+    camera = VideoSource(1, 1280, 720)._capture(1)
+    assert camera.isOpened()
+    first = dict(zip(opened[0].wanted[::2], opened[0].wanted[1::2]))
+    assert first == {cv2.CAP_PROP_FOURCC: cv2.VideoWriter_fourcc(*'MJPG'), cv2.CAP_PROP_FRAME_WIDTH: 1280,
+                     cv2.CAP_PROP_FRAME_HEIGHT: 720, cv2.CAP_PROP_FPS: 30}
+    if takes_compressed:
+        assert len(opened) == 1
+    else:
+        assert opened[0].released and len(opened) == 2
+        assert camera.sets == {cv2.CAP_PROP_FRAME_WIDTH: 1280, cv2.CAP_PROP_FRAME_HEIGHT: 720}
