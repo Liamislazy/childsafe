@@ -1,11 +1,11 @@
-"""rules.any_object_danger: any held object that is not food is DANGER at the mouth, with the
+"""rules.any_object_danger: any held object but food and the names in object_harm is DANGER at the mouth, with the
 knife rule's evidence. Synthetic features check the rule, not model recognition."""
 import pytest
 
 from test_expanded_hazards import run   # replays every run and checks live == replay
 
 
-@pytest.mark.parametrize('label', ['cell phone', 'cup', 'teddy bear', 'remote'])
+@pytest.mark.parametrize('label', ['cell phone', 'sports ball', 'vase', 'remote'])
 def test_any_non_food_object_with_a_reliable_mask_is_danger(label):
     out = run(category=label)
     assert out['level'] == 2 and out['reason'] == 'non-food object near mouth'

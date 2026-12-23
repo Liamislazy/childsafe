@@ -172,6 +172,7 @@
     <summary>Phạm vi hỗ trợ và cách đọc cảnh báo</summary>
     <p id="scopePurpose" class="note">Hỗ trợ người chăm sóc chú ý khi vật cầm tay tiến sát vùng miệng trên ảnh.</p>
     <p class="note">Theo dõi từng người, tay, miệng và vùng vật. Tay gần mặt đơn thuần không tạo cảnh báo; vật nghi ngờ gần miệng cần xuất hiện qua thời gian. Bút/đũa/đồng xu chưa có detector riêng; nhãn vật có thể sai. Chỉ thử với đạo cụ an toàn.</p>
+    <p class="note">Cốc và tô ở miệng không báo, vì bé đang uống. Đồ ăn, muỗng, chai, ly, thú bông và sách chỉ hiện chú ý trên màn hình. Vật khác ở miệng thì báo nguy hiểm. Camera không biết trong cốc hay chai có gì.</p>
     <p id="scopeObjects" class="note"></p>
     <p class="note">Không xác nhận tiếp xúc, nuốt hay nghẹn. Quay lưng hoặc che miệng có thể làm bỏ sót. Nguyên mẫu chưa được kiểm chứng để sử dụng thực tế.</p>
     <p id="activeDetector" class="note"></p>
@@ -800,10 +801,12 @@ function renderRuntime(res) {
     const near = person.d == null ? 'chưa đo được'
       : person.near ? `có · ${person.dwell.toFixed(1)} s` : `không (${person.d.toFixed(2)})`;
     const facts = document.createElement('dl'); facts.className = 'facts';
-    // Food or not is decided by the server (food.*); smoothed like the other labels.
+    // Food, and what an object at the mouth leads to, are decided by the server (food.*, object_harm.*); smoothed like
+    // the other labels.
     const kind = stableLabel('food'+person.track_id,
-      !person.object_localized ? '' : person.food ? `đồ ăn (${person.food})` : 'đồ vật khác', now, used);
-    // Food is named "đồ ăn (chuối)" alone; any other held object keeps its name plus "đồ vật khác".
+      !person.object_localized ? '' : person.food ? `đồ ăn (${person.food})` : person.harm
+        || (info?.any_object_danger ? 'báo nguy hiểm khi ở miệng' : 'đồ vật khác'), now, used);
+    // Food is named "đồ ăn (chuối)" alone; any other held object keeps its name plus what it leads to.
     const held = kind.startsWith('đồ ăn') ? kind : objectName + (kind ? ` · ${kind}` : '');
     for (const [k, v] of [['Vật trong tay', held], ['Gần miệng', near],
                           ['Nhìn thấy', `miệng ${person.mouth_visible ? 'rõ' : 'chưa rõ'} · ${person.hands.length} tay`]]) {
@@ -928,7 +931,7 @@ function simulated(res) {
     object_localized: true, object: scene.object || 'vật trong tay', yolo_label: scene.object,
     class: scene.object || '', status: scene.food ? 'safe' : scene.object ? 'unsafe' : 'uncertain',
     hazard_status: scene.object && !scene.food ? 'known_hazard' : 'context_unknown', hazard_source: scene.object ? 'detector' : 'none',
-    food: scene.food || '', eating: !!scene.food, ignored_adult: false,
+    food: scene.food || '', harm: '', eating: !!scene.food, ignored_adult: false,
     age_group: real?.age_group === 'child' ? 'child' : 'unknown', age_name: real?.age_group === 'child' ? 'trẻ em' : 'chưa rõ tuổi',
     object_confidence: null, mask_reliable: true, mask_temporally_stable: true, candidate_localization: 'mask',
     object_box: objectBox, d, d_object: d, d_hand: real?.d_hand ?? null, d_source: 'object', near: nearMouth,

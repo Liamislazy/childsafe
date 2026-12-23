@@ -1,4 +1,6 @@
 """Presentation labels; numerical evidence and replay reasons remain unchanged."""
+from childsafe.alerts.processor import HARMLESS_REASON, WATCH_REASON
+
 REASONS = {
     'hand near face; no localized object evidence':'Tay gần mặt; chưa định vị được vật, không đủ để phát cảnh báo',
     'possible held object near mouth; localization uncertain':'Vật nghi ngờ gần miệng qua nhiều ảnh; định vị chưa đủ chắc chắn',
@@ -45,5 +47,37 @@ FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 
 AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 
 
+# Objects at the mouth that raise nothing or only the screen (object_harm in the config). `large object`: the too_big ones.
+QUIET_OBJECTS = {
+    'cup':'Cốc ở miệng: bé đang uống, không báo',
+    'bowl':'Tô ở miệng: bé đang ăn uống, không báo',
+    'tie':'Cà vạt hoặc khăn đeo cổ gần miệng: không báo',
+    'large object':'Đồ lớn ở cạnh mặt (bàn, ghế, xe...): không báo',
+    'spoon':'Bé đang ăn bằng muỗng (không gửi điện thoại)',
+    'bottle':'Bé đang uống từ chai: xem trong chai là gì (không gửi điện thoại)',
+    'wine glass':'Ly thủy tinh ở miệng: dễ vỡ, nên trông bé (không gửi điện thoại)',
+    'teddy bear':'Thú bông ở miệng: xem mắt, cúc có lỏng không (không gửi điện thoại)',
+    'book':'Sách ở sát miệng: trông để bé không nuốt giấy (không gửi điện thoại)',
+}
+HARM_NAMES = {'harmless':'không báo khi ở miệng', 'too_big':'đồ lớn, không báo', 'watch':'chỉ nhắc trên màn hình'}
+
+
+def _one(reason):
+    if reason in REASONS:
+        return REASONS[reason]
+    for template, ending in ((HARMLESS_REASON, 'không báo'), (WATCH_REASON, 'chỉ nhắc trên màn hình')):
+        tail = template.format('')
+        if reason.endswith(tail):
+            name = reason[:-len(tail)]
+            return QUIET_OBJECTS.get(name, f'{name} ở miệng: {ending}')
+
+
 def reason_vi(reason):
-    return REASONS.get(reason,reason)
+    """The Vietnamese wording. The reasons of several people come joined with '; ', which some reasons also contain."""
+    parts, out = (reason or '').split('; '), []
+    while parts:
+        n = 2 if len(parts) > 1 and _one('; '.join(parts[:2])) else 1
+        text = '; '.join(parts[:n])
+        out.append(_one(text) or text)
+        parts = parts[n:]
+    return '; '.join(out)

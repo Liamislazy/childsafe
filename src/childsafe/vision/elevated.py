@@ -229,6 +229,7 @@ def object_proximity(detection, lm, f, cfg):
     mouth = mouth_center(lm) if f.get('mouth_visible', False) else (math.nan, math.nan)
     tip = mask_tip(mask, mouth) if mask_present and geometry_ok else (math.nan, math.nan)
     return dict(mask_reliable=mask_ok, mouth_x=mouth[0], mouth_y=mouth[1],
+                object_face_widths=max(box[2]-box[0],box[3]-box[1])/max(f.get('face_width',math.nan),1),
                 object_tip_x=tip[0], object_tip_y=tip[1], proximity_evidence=bool(trusted), object_d_px=d_px,
                 mask_geometry_ok=geometry_ok,
                 object_d_relative=d_px/max(f.get('face_width',1),1) if trusted else math.nan,

@@ -172,6 +172,24 @@ food:
   classifier_min_conf: 0.8
   notify_phone: false
 
+# What an object's name says about harm when it is at a small child's mouth (alerts/hazards.py object_harm; reasons and
+# sources per label: docs/phan_loai_vat.md). Any name not listed here stays DANGER (rules.any_object_danger), and a
+# listed name counts only while the crop classifier does not call the object dangerous.
+object_harm:
+  enabled: true
+  min_conf: 0.5             # YOLO's score needed to believe the name; food.min_detector_conf does the same for food
+  keep_conf: 0.35           # the same object keeps a name it had moments ago down to this score. Both UNTUNED
+  harmless: [cup, bowl, tie]                             # drinking, soup, worn at the neck: no alert at all
+  # CAUTION on screen, never sent to phones, like food. spoon: 5 to 7% of YOLO's "spoons" in development photos were
+  # forks or knives (23/12/2026). bottle: may hold a chemical. The others can break or lose small parts.
+  watch: [spoon, bottle, wine glass, teddy bear, book]
+  # Real ones are too big to be held to a mouth, a toy one is not: no alert only from too_big_face_widths face widths up.
+  too_big: [chair, couch, bed, dining table, toilet, bench, potted plant, tv, laptop, microwave, oven, sink, refrigerator,
+            backpack, handbag, suitcase, umbrella, bicycle, car, motorcycle, airplane, bus, train, truck, boat,
+            traffic light, fire hydrant, stop sign, parking meter,
+            bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, giraffe]
+  too_big_face_widths: 2.5
+
 # Phone alerts. A CAUTION that lasts caution_escalate_s (gaps up to caution_escalate_gap_s do not
 # end it) is sent once more as an urgent DANGER-style alert (alerts/escalation.py); the level shown
 # and logged stays CAUTION. Meals (food at the mouth, a fork in the hand), a hand over the mouth and
@@ -207,9 +225,9 @@ rules:                      # D3
   # decision 2026-11-08: forks are common at meals). Near the mouth the mouth rule can make it DANGER.
   held_caution_labels: [fork]
   # Product decision 2026-12-05: any held object that is not food (food.*) is DANGER at the mouth,
-  # with the knife rule's evidence (reliable mask, near for dwell_danger_s). Cups, bottles, toys and
-  # phones count as non-food, so drinking or a toy at the mouth also raises DANGER and reaches phones.
-  # False-alarm rate untested. false = only known hazards (knife/fork/scissors...) reach DANGER.
+  # with the knife rule's evidence (reliable mask, near for dwell_danger_s). Since 2026-12-23 except the
+  # names in object_harm (a cup: the child is drinking). Phones, remotes, balls, toys, pens and anything
+  # unnamed still count. False-alarm rate untested. false = only known hazards (knife/fork/scissors...).
   any_object_danger: true
 
 # Child/adult guess from body proportions (src/childsafe/vision/age_group.py). A person judged an

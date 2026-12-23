@@ -33,7 +33,7 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, reason_vi
+from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, HARM_NAMES, reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
 from childsafe.web.two_cameras import MouthDistance, SecondCamera, for_two_cameras, newest_calibration, together
@@ -370,7 +370,9 @@ class RuntimeDemo(Demo):
                 'age_group': person.get('age_group', 'unknown'),
                 'age_name': AGE_GROUPS.get(person.get('age_group', 'unknown'), 'chưa rõ tuổi'),
                 'ignored_adult': bool(person.get('ignored_adult')),
-                # '' when nothing is held; the page shows "đồ vật khác" for a held non-food object.
+                # What happens when this object is at the mouth (object_harm); '' = not known to be harmless.
+                'harm': HARM_NAMES.get(person.get('object_harm', ''), ''),
+                # '' when nothing is held or it is not food.
                 'food': FOOD_NAMES.get(person.get('food', ''), person.get('food', '')),
                 'eating': bool(person.get('eating')),
                 'face_body_ratio': _nan_to_none(features.get('face_body_ratio', math.nan)),
@@ -580,6 +582,7 @@ def create_app(demo: Demo) -> FastAPI:
                 'age_group': demo.cfg.get('age_group', {}),
                 'max_people': demo.cfg.get('runtime', {}).get('max_people', 4),
                 # YOLO labels the page shows as "đồ ăn" (same list the alert rule uses)
+                'any_object_danger': bool(demo.cfg['rules'].get('any_object_danger')),
                 'food_labels': demo.cfg.get('food', {}).get('detector_labels', []) if demo.cfg.get('food', {}).get('enabled') else []}
 
     @app.get("/api/phone")
