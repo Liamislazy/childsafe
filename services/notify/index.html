@@ -33,6 +33,14 @@ li.event.caution{border-left-color:var(--caution)}li.event.danger{border-left-co
 li time{font:600 15px/1 var(--sign);font-variant-numeric:tabular-nums;color:var(--muted);margin-right:8px}
 li.event b{font-family:var(--sign);letter-spacing:.03em;text-transform:uppercase}
 .note{color:var(--muted);font-size:14px}li.note{border-left-color:transparent;padding-left:0}
+/* Not green when the camera runs: a working connection does not mean the child is safe. */
+.watch{font-weight:600;margin:0 0 14px;padding:9px 12px;border:2px solid var(--rule);border-left:8px solid var(--idle)}
+.watch.on{border-left-color:var(--ink)}.watch.lost{border-color:var(--danger);color:var(--danger)}
+.now{padding:14px;margin:0 0 14px;background:var(--caution);color:#1e1f1c}.now.danger{background:var(--danger);color:#fff}
+.now b{display:block;font:700 34px/1 var(--sign);letter-spacing:.02em;text-transform:uppercase}
+.now p{margin:8px 0 0}.now button{background:#fff;color:#1e1f1c;border-color:#1e1f1c}
+[hidden]{display:none!important}
+li small{display:block;color:var(--muted);font-size:14px}
 details{margin-top:24px;border-top:1px solid var(--rule);padding-top:10px}summary{cursor:pointer;font-weight:600}
 details p{color:var(--muted);font-size:14px;margin:8px 0 0}
 </style>
@@ -40,16 +48,20 @@ details p{color:var(--muted);font-size:14px;margin:8px 0 0}
 <body>
 <main>
 <h1>ChildSafe</h1>
-<p class="lede">Điện thoại này rung khi máy tính đang trông bé thấy CHÚ Ý hoặc NGUY HIỂM. Chỉ nhận chữ, không nhận hình ảnh.</p>
+<p id="watch" class="watch" role="status" hidden></p>
+<section id="now" class="now" role="alert" hidden><b></b><p></p><button id="ack">Tôi đang tới</button></section>
 <p id="status" class="status" role="status"></p>
+<section id="pair">
+<p class="lede">Điện thoại này rung khi máy tính đang trông bé thấy CHÚ Ý hoặc NGUY HIỂM. Chỉ nhận chữ, không nhận hình ảnh.</p>
 <label for="code">Mã ghép đôi</label>
 <input id="code" autocomplete="off" inputmode="text" aria-describedby="codeHelp">
 <p id="codeHelp" class="note">Quét mã QR trên máy tính thì mã tự điền.</p>
 <button id="enable">Bật thông báo trên điện thoại này</button>
 <p class="note">Bật thông báo là bạn đồng ý nhận cảnh báo dạng chữ qua dịch vụ này và dịch vụ thông báo của trình duyệt. ChildSafe là nguyên mẫu nghiên cứu, không thay thế người lớn trông trẻ; có thể bỏ sót hoặc báo nhầm. Ngừng nhận: tắt quyền thông báo của trang này trong Chrome. Điều khoản đầy đủ xem trên máy tính chạy camera (mục “Điều khoản sử dụng”).</p>
-<button id="test" class="secondary">Gửi thông báo thử</button>
+</section>
 <h2>Cảnh báo gần đây</h2>
 <ol id="events"><li class="note">Chưa có.</li></ol>
+<button id="test" class="secondary">Gửi thông báo thử</button>
 <details>
  <summary>Không rung, hoặc thông báo đến chậm?</summary>
  <p>Mở bằng Chrome trên Android và cho phép thông báo. Rung và chuông do Android quyết định: Cài đặt → Ứng dụng → Chrome → Thông báo → mục trang này, bật âm thanh, rung và hiện nổi.</p>
@@ -79,20 +91,45 @@ async function enable(silent){
       sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(public_key)});}
     const out=await post('/api/subscribe',{code,subscription:sub.toJSON()});
     try{localStorage.setItem('childsafe-code',code);}catch{}
-    say(`Đã bật. ${out.subscribers} điện thoại đang nhận cảnh báo.`,true);loadEvents();
+    $('pair').hidden=true;say(silent?'':`Đã bật. ${out.subscribers} điện thoại đang nhận cảnh báo.`,true);loadEvents();
   }catch(e){say('Không bật được: '+e.message);}
+}
+const clock=t=>new Date(t*1000).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
+const seconds=v=>v.toFixed(v<10?1:0).replace('.',',')+' giây';
+let current=null;
+function showWatch(w){
+  const el=$('watch');el.hidden=false;el.className='watch '+w.state;
+  el.textContent={on:'Camera đang chạy, máy tính đang trông bé.',off:'Camera đang tắt. Hiện không ai trông bé qua camera.',
+    lost:`Mất liên lạc với máy tính từ ${clock(w.t)}. Hãy tới xem bé.`}[w.state];
+}
+function showNow(e){
+  // Ten minutes: an older alert belongs in the list, not in a red box that looks new.
+  current=e&&e.acked_after_s==null&&Date.now()/1000-e.t<600?e:null;
+  const el=$('now');el.hidden=!current;if(!current)return;
+  el.classList.toggle('danger',e.level>=2);
+  el.querySelector('b').textContent=e.title.replace(/^ChildSafe:\s*/,'');el.querySelector('p').textContent=e.body;
 }
 async function loadEvents(){
   const code=$('code').value.trim();if(!code)return;
-  try{const r=await fetch('/api/events?'+new URLSearchParams({code}));if(!r.ok)return;const {events}=await r.json();
+  try{const r=await fetch('/api/events?'+new URLSearchParams({code}));if(!r.ok)return;const {events,watch}=await r.json();
+    showWatch(watch);showNow(events[0]);
     const list=$('events');list.replaceChildren();
     if(!events.length){const li=document.createElement('li');li.className='note';li.textContent='Chưa có.';list.append(li);}
     for(const e of events){const li=document.createElement('li');li.className='event'+(e.level>=2?' danger':e.level>=1?' caution':'');
-      const time=document.createElement('time'),title=document.createElement('b');
-      time.textContent=new Date(e.t*1000).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
-      title.textContent=e.title.replace(/^ChildSafe:\s*/,'');li.append(time,title,' · '+e.body);list.append(li);}
-  }catch{}
+      const time=document.createElement('time'),title=document.createElement('b'),state=document.createElement('small');
+      time.textContent=clock(e.t);title.textContent=e.title.replace(/^ChildSafe:\s*/,'');
+      state.textContent=e.acked_after_s!=null?`Đã trả lời sau ${seconds(e.acked_after_s)}`:e.seen_after_s!=null?'Đã hiện, chưa ai trả lời':'Chưa điện thoại nào hiện';
+      li.append(time,title,' · '+e.body,state);list.append(li);}
+  }catch{const el=$('watch');el.hidden=false;el.className='watch lost';el.textContent='Không kết nối được dịch vụ cảnh báo. Điện thoại này có thể không nhận được cảnh báo.';}
 }
+$('ack').onclick=async()=>{const e=current;if(!e)return;
+  try{await post('/api/ack',{id:e.id});say('Đã báo cho máy tính là bạn đang tới.',true);
+    const reg=await navigator.serviceWorker?.getRegistration();
+    for(const n of await reg?.getNotifications()||[])if(n.data?.id===e.id)n.close();
+    loadEvents();
+  }catch(error){say('Chưa gửi được câu trả lời, hãy bấm lại: '+error.message);}};
+navigator.serviceWorker?.addEventListener('message',m=>{if(m.data==='refresh')loadEvents();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadEvents();});
 $('enable').onclick=()=>enable(false);
 $('test').onclick=async()=>{try{const out=await post('/api/test',{code:$('code').value.trim()});say(`Đã gửi thử tới ${out.sent} điện thoại.`,true);}catch(e){say('Không gửi được: '+e.message);}};
 // Re-register on every visit: the free server forgets subscriptions when it sleeps.

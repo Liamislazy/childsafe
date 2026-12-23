@@ -4,26 +4,65 @@
     {
       "name": "web-demo",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["scripts/web_demo.py"],
+      "runtimeArgs": [
+        "scripts/web_demo.py"
+      ],
       "port": 8000
     },
     {
       "name": "web-demo-accurate",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["scripts/web_demo.py", "--accurate"],
+      "runtimeArgs": [
+        "scripts/web_demo.py",
+        "--accurate"
+      ],
       "port": 8000
     },
     {
       "name": "play-area",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-X", "utf8", "scripts/play_area_demo.py", "--port", "8002"],
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "scripts/play_area_demo.py",
+        "--port",
+        "8002"
+      ],
       "port": 8002
     },
     {
       "name": "label-tool",
       "runtimeExecutable": ".venv/Scripts/python.exe",
-      "runtimeArgs": ["-X", "utf8", "scripts/label_tool.py", "--port", "8003"],
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "scripts/label_tool.py",
+        "--port",
+        "8003"
+      ],
       "port": 8003
+    },
+    {
+      "name": "phone-sim",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "scripts/phone_sim.py",
+        "--fast"
+      ],
+      "port": 8010
+    },
+    {
+      "name": "web-demo-phone-sim",
+      "runtimeExecutable": ".venv/Scripts/python.exe",
+      "runtimeArgs": [
+        "-X",
+        "utf8",
+        "scripts/web_demo.py",
+        "--phone-sim"
+      ],
+      "port": 8000
     }
   ]
 }

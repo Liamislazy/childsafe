@@ -6,8 +6,9 @@
 # -Accurate: stay with yolo11m-seg whatever happens. In a 70 s webcam session on an RTX 3050 laptop (2026-12-06) frames
 # took ~0.22 s with it and 63% passed runtime.stale_frame_s (0.25 s) and were discarded.
 # -Fast: the smaller networks from the start (yolo11s-seg, MobileNetV3).
+# -PhoneSim: alerts go to a simulated phone in the browser instead of real phones.
 param([int]$Port = 8000, [int]$CpuThreads = 0, [string]$ObjectModel = '', [int]$MaxPeople = 0, [switch]$NoAgeFilter,
-      [switch]$Demo, [switch]$Accurate, [switch]$Fast)
+      [switch]$Demo, [switch]$Accurate, [switch]$Fast, [switch]$PhoneSim)
 if ($Demo) { $NoAgeFilter = $true }
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -28,6 +29,7 @@ if ($MaxPeople -gt 0) { $demoArgs += @('--max-people', "$MaxPeople") }
 if ($NoAgeFilter) { $demoArgs += '--no-age-filter' }
 if ($Accurate) { $demoArgs += '--accurate' }
 if ($Fast) { $demoArgs += '--fast' }
+if ($PhoneSim) { $demoArgs += '--phone-sim' }
 if ($ObjectModel) {
     $objectPath = (Resolve-Path -LiteralPath $ObjectModel).Path
     $demoArgs += @('--object-model', ('"' + $objectPath + '"'))
@@ -41,6 +43,7 @@ if ($Demo) {
     while ((Get-Date) -lt $deadline -and -not $process.HasExited) {
         if (Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue) {
             Start-Process "http://127.0.0.1:$Port"
+            if ($PhoneSim) { Start-Process 'http://127.0.0.1:8010/sim' }
             Write-Output 'Opened the demo page. Phone: press "Dien thoai" on the page once to pair (see docs/phone_alerts.md).'
             break
         }

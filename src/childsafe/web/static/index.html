@@ -112,8 +112,13 @@
   .privacy a, #termsDialog a { color: inherit; text-decoration: underline; }
   #termsDialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
   #phoneQr { display: block; width: 240px; height: 240px; margin: 12px auto; background: #fff; border-radius: 8px; }
+  #phoneQr.hidden { display: none; }
   #phoneDialog ol { padding-left: 20px; margin: 8px 0; font-size: 14px; }
   #phoneState { font-weight: 600; margin: 8px 0; } #phoneState.ok { color: var(--normal); } #phoneState.bad { color: var(--danger); }
+  #phoneAnswer { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-left: 6px solid var(--idle);
+                 border-radius: 2px; background: var(--panel); font-weight: 600; }
+  #phoneAnswer.wait { border-left-color: var(--caution); } #phoneAnswer.ok { border-left-color: var(--normal); }
+  #phoneAnswer.bad { border-left-color: var(--danger); }
   #phoneBtn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 6px; }
   #phoneBtn .dot.ok { background: var(--normal); } #phoneBtn .dot.bad { background: var(--danger); }
   /* Simulated alerts for the demo (keyboard shortcuts). Never mistaken for a model result. */
@@ -196,7 +201,7 @@
         <p class="note">Khoảng cách là tỷ lệ trên ảnh, không phải centimet. Số liệu phiên chỉ nằm trong RAM: tải xuống trước khi đặt lại hoặc bật phiên camera mới.</p>
       </details>
     </div>
-    <div><div id="runtimeStatus" class="card" role="status" aria-live="polite">Camera chưa bật</div><div class="models" id="liveModels"></div></div>
+    <div><p id="phoneAnswer" class="hidden" role="status"></p><div id="runtimeStatus" class="card" role="status" aria-live="polite">Camera chưa bật</div><div class="models" id="liveModels"></div></div>
   </section>
 
 </main>
@@ -230,8 +235,10 @@
 <dialog id="phoneDialog">
   <h2 style="margin:0;font-size:18px">Nhận cảnh báo trên điện thoại</h2>
   <div id="phoneOn" class="hidden">
+    <p id="phoneSim" class="hidden">Đang dùng <a target="_blank" rel="noopener">điện thoại giả lập</a>. Mở trang đó rồi bấm <b>Quét mã QR</b>.
+      Điện thoại thật không nhận được cảnh báo ở lần chạy này.</p>
     <img id="phoneQr" alt="Mã QR ghép điện thoại">
-    <ol>
+    <ol id="phoneSteps">
       <li>Mở camera điện thoại và quét mã này.</li>
       <li>Mở link bằng <b>Chrome</b>.</li>
       <li>Bấm <b>Bật thông báo trên điện thoại này</b> rồi cho phép.</li>
@@ -897,6 +904,9 @@ async function phoneStatus() {
   const dot = document.querySelector('#phoneBtn .dot');
   $('phoneOn').classList.toggle('hidden', !s.enabled); $('phoneOff').classList.toggle('hidden', !!s.enabled);
   if (!s.enabled) { dot.className = 'dot'; return; }
+  const local = s.url.startsWith('http://127.0.0.1');      // a phone cannot open this address, so no QR code
+  $('phoneSim').classList.toggle('hidden', !local); $('phoneSim').querySelector('a').href = s.url + '/sim';
+  $('phoneQr').classList.toggle('hidden', local); $('phoneSteps').classList.toggle('hidden', local);
   if (s.paired && !phoneQrShown) { $('phoneQr').src = '/api/phone/qr.svg?' + Date.now(); phoneQrShown = true; }
   const state = $('phoneState');
   if (s.last_error) { state.textContent = 'Chưa kết nối được dịch vụ cảnh báo: ' + s.last_error; state.className = 'bad'; }
@@ -908,6 +918,25 @@ async function phoneStatus() {
 $('phoneBtn').onclick = () => { $('phoneDialog').showModal(); phoneStatus(); clearInterval(phoneTimer); phoneTimer = setInterval(phoneStatus, 3000); };
 $('phoneDialog').addEventListener('close', () => clearInterval(phoneTimer));
 phoneStatus();
+// ---- what the phone did with the newest alert ---------------------------------------------------
+async function phoneAnswer() {
+  let s;
+  try { s = await (await fetch('/api/phone/last', {cache: 'no-store'})).json(); } catch { return; }
+  const line = $('phoneAnswer'), a = s.alert;
+  line.classList.toggle('hidden', !a || a.age_s > 300);
+  if (!a) return;
+  const seconds = v => v.toFixed(v < 10 ? 1 : 0).replace('.', ',') + ' giây';
+  const again = a.reminders ? ` Đã nhắc lại ${a.reminders} lần.` : '';
+  let text, kind;
+  if (a.acked_after_s != null) { text = `Phụ huynh trả lời “Tôi đang tới” sau ${seconds(a.acked_after_s)}.`; kind = 'ok'; }
+  else if (!a.reached) { text = 'Chưa có điện thoại nào nhận cảnh báo. Bấm Điện thoại để ghép.'; kind = 'bad'; }
+  else if (a.seen_after_s != null) { text = `Điện thoại đã hiện cảnh báo sau ${seconds(a.seen_after_s)}. Đang chờ phụ huynh trả lời.` + again; kind = 'wait'; }
+  else if (a.age_s < 10) { text = 'Đã gửi cảnh báo, đang chờ điện thoại hiện lên…'; kind = 'wait'; }
+  else { text = `Điện thoại chưa hiện cảnh báo sau ${Math.round(a.age_s)} giây. Kiểm tra mạng của điện thoại.` + again; kind = 'bad'; }
+  if (line.textContent !== text) line.textContent = text;      // unchanged text must not be read out again
+  line.className = kind + (a.age_s > 300 ? ' hidden' : '');
+}
+setInterval(phoneAnswer, 1500);
 </script>
 </body>
 </html>

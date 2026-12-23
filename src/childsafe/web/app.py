@@ -343,6 +343,7 @@ class RuntimeDemo(Demo):
         escalate = escalation.update(out.get('notify_level', out['level']), out.get('notify_reason', out['reason']), t)
         notifier = getattr(self, 'notifier', None)
         if notifier is not None:
+            notifier.frame()
             # Text only: level, reason and time leave this machine, never the image. Uses the
             # frame's overall level, not per person: track IDs change and each new ID would
             # buzz again. notifier.alert adds a quiet time per level.
@@ -418,6 +419,8 @@ def create_app(demo: Demo) -> FastAPI:
             if session_epoch is not None:
                 session_epoch.cancel()
             lease.end(token)
+            if getattr(demo,'notifier',None) is not None:
+                demo.notifier.camera_off()
             demo.session_end_s=time.perf_counter()-getattr(demo,'t0',time.perf_counter())
             return {'ok':True}
         except FrameRejected as exc:
@@ -474,6 +477,13 @@ def create_app(demo: Demo) -> FastAPI:
         return JSONResponse({'enabled': True, 'url': notifier.url, 'paired': bool(notifier.pairing_code),
                              'subscribers': notifier.status['subscribers'], 'sent': notifier.status['sent'],
                              'last_error': notifier.status['last_error']}, headers={'Cache-Control': 'no-store'})
+
+    @app.get("/api/phone/last")
+    def phone_last():
+        """What the phone did with the newest alert. Local memory only, so the page can ask often."""
+        notifier = getattr(demo, 'notifier', None)
+        return JSONResponse({'enabled': notifier is not None, 'subscribers': notifier and notifier.status['subscribers'],
+                             'alert': notifier and notifier.last_alert()}, headers={'Cache-Control': 'no-store'})
 
     @app.get("/api/phone/qr.svg")
     def phone_qr():

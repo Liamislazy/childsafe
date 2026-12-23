@@ -61,6 +61,9 @@ def main():
                     help="save --notify-url and CHILDSAFE_NOTIFY_TOKEN on this machine (git-ignored outputs/) "
                          "so later runs send phone alerts with no flag or variable")
     ap.add_argument("--no-phone", action="store_true", help="do not send phone alerts this run")
+    ap.add_argument("--phone-sim", action="store_true",
+                    help="send the alerts to a simulated phone in the browser (http://127.0.0.1:8010/sim) "
+                         "instead of real phones; needs no Render and no internet")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
     if not args.model and live_checkpoint(args.fast) != EVERYDAY_CHECKPOINTS["gpu"]:
@@ -90,7 +93,15 @@ def main():
         cfg['detector']['gpu_max_ms'] = None
     if args.fast:
         cfg['detector']['weights_gpu'] = cfg['detector']['weights_gpu_fast']
+    if args.phone_sim:
+        if args.notify_url or args.remember_phone or args.no_phone:
+            raise SystemExit("--phone-sim replaces the real phones: leave out --notify-url, --remember-phone and --no-phone")
+        from childsafe.web.phone_sim import STATE, start_in_background
+        sim = start_in_background(8010)          # before the models load, so a busy port shows at once
     demo = RuntimeDemo(cfg, models)
+    if args.phone_sim:
+        demo.notifier = PhoneNotifier(*sim, store=STATE / 'subscriptions.json')
+        print(f"simulated phone: {sim[0]}/sim (no real phone gets alerts this run)")
     url, token = args.notify_url, os.environ.get("CHILDSAFE_NOTIFY_TOKEN", "")
     if url and not token:
         raise SystemExit("Set CHILDSAFE_NOTIFY_TOKEN to the service's ALERT_TOKEN (docs/phone_alerts.md).")
@@ -99,7 +110,7 @@ def main():
             raise SystemExit("--remember-phone needs --notify-url and CHILDSAFE_NOTIFY_TOKEN once.")
         save_settings(url, token)
         print("phone alert settings saved on this machine; next time just run the demo")
-    if not url:
+    if not url and not args.phone_sim:
         url, token = load_settings()      # saved earlier with --remember-phone
     if url and not args.no_phone:
         demo.notifier = PhoneNotifier(url, token)

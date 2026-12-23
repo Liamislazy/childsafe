@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ChildSafe — điện thoại giả lập</title>
+<style>
+:root{--paper:#f4f1ea;--panel:#fbf9f4;--ink:#1e1f1c;--muted:#5f5b53;--rule:#d9d3c7;--caution:#e3a21a;--danger:#c62828;
+  --sign:"Barlow Semi Condensed",Bahnschrift,"Arial Narrow",sans-serif;--body:"Be Vietnam Pro","Segoe UI",Roboto,sans-serif}
+@media(prefers-color-scheme:dark){:root{--paper:#191a17;--panel:#21221e;--ink:#ede8dc;--muted:#a39e92;--rule:#36372f}}
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--body)}
+main{display:grid;grid-template-columns:372px minmax(0,1fr);gap:32px;max-width:1060px;margin:auto;padding:20px}
+@media(max-width:820px){main{grid-template-columns:1fr;justify-items:center}}
+h1{font:700 24px/1.1 var(--sign);text-transform:uppercase;letter-spacing:.03em;margin:0 0 4px}
+h2{font:700 15px/1 var(--sign);text-transform:uppercase;letter-spacing:.06em;margin:24px 0 8px;padding-bottom:6px;border-bottom:2px solid var(--ink)}
+.note{color:var(--muted);font-size:13px;margin:4px 0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tool{font:700 15px/1.2 var(--sign);letter-spacing:.03em;text-transform:uppercase;padding:8px 13px;border:2px solid var(--ink);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
+.tool.red{background:var(--danger);border-color:var(--danger);color:#fff}.tool.yellow{background:var(--caution);border-color:var(--caution);color:#1e1f1c}
+.tool:focus-visible,.phone button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--caution);outline-offset:2px}
+select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid var(--rule);border-radius:4px;padding:5px}
+#log{list-style:none;margin:0;padding:0;font-size:13px;max-height:300px;overflow:auto}
+#log li{padding:5px 0;border-bottom:1px solid var(--rule)}#log time{font-variant-numeric:tabular-nums;color:var(--muted);margin-right:8px}
+/* the phone */
+.phone{position:relative;width:372px;height:760px;border-radius:44px;background:#0c0d0f;padding:12px;box-shadow:0 0 0 2px #3a3b3f}
+.phone.buzz{animation:buzz .08s linear infinite}
+@keyframes buzz{0%{transform:translateX(-2px)}50%{transform:translateX(2px)}}
+@media(prefers-reduced-motion:reduce){.phone.buzz{animation:none;box-shadow:0 0 0 5px var(--caution)}}
+.screen{position:relative;width:100%;height:100%;border-radius:33px;overflow:hidden;background:#23303a;color:#fff;font-family:Roboto,"Segoe UI",sans-serif;display:flex;flex-direction:column}
+.bar{display:flex;justify-content:space-between;padding:10px 24px 6px;font-size:13px;font-weight:600}
+.lock{flex:1;min-height:0;display:flex;flex-direction:column;padding:0 12px}
+.lock .clock{text-align:center;margin:26px 0 22px}.lock .clock b{display:block;font-size:66px;font-weight:300;line-height:1}
+#notes{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px}
+.card{background:#f3f4f6;color:#1b1c1f;border-radius:20px;padding:12px 14px;text-align:left}
+.card .from{font-size:12px;color:#5b5e66;display:flex;justify-content:space-between;align-items:center}
+.card .open{display:block;width:100%;border:0;background:none;padding:4px 0 0;font:inherit;color:inherit;text-align:left;cursor:pointer}
+.card .open b{display:block;font-size:15px}.card .open span{font-size:14px}
+.card .acts{margin-top:8px}.card .acts button{border:0;background:none;font:600 14px Roboto,"Segoe UI",sans-serif;color:#0b57d0;padding:8px 10px 8px 0;cursor:pointer}
+.card .close{border:0;background:none;color:#5b5e66;font-size:18px;line-height:1;cursor:pointer;padding:4px}
+.home{padding:10px 0 14px;display:flex;gap:10px;justify-content:center}
+.home button{border:0;border-radius:18px;padding:10px 16px;font:600 14px Roboto,"Segoe UI",sans-serif;background:rgba(255,255,255,.18);color:#fff;cursor:pointer}
+#app{position:absolute;inset:36px 0 44px;background:#fff}#app iframe{width:100%;height:100%;border:0}.screen.inApp .home{visibility:hidden}
+#back{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:16px;padding:8px 18px;font:600 13px Roboto,"Segoe UI",sans-serif;cursor:pointer}
+#banner{position:absolute;left:10px;right:10px;top:40px;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.35);border-radius:20px}
+#ask{position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:24px}
+#ask div{background:#f3f4f6;color:#1b1c1f;border-radius:24px;padding:20px}#ask p{margin:0 0 14px}
+#ask button{display:block;width:100%;margin-top:6px;border:0;border-radius:18px;padding:11px;font:600 14px Roboto,"Segoe UI",sans-serif;background:#d3e3fd;color:#041e49;cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<div class="phone" id="phone" aria-label="Điện thoại giả lập"><div class="screen">
+  <div class="bar"><span id="barClock"></span><span id="barNet"></span></div>
+  <div class="lock"><div class="clock"><b id="clock"></b><span id="date"></span></div>
+    <div id="notes" aria-live="polite"></div>
+    <div class="home"><button id="scan">Quét mã QR</button><button id="openApp">Mở ChildSafe</button></div></div>
+  <div id="app" hidden><iframe id="frame" title="Trang ChildSafe trên điện thoại"></iframe></div>
+  <button id="back" hidden>Về màn hình khóa</button>
+  <div id="banner" hidden></div>
+  <div id="ask" hidden><div role="dialog" aria-label="Quyền thông báo"><p><b>Chrome</b><br>Trang này muốn gửi thông báo cho bạn.</p>
+    <button id="allow">Cho phép</button><button id="block">Chặn</button></div></div>
+</div></div>
+<div>
+  <h1>Điện thoại giả lập <span id="number"></span></h1>
+  <p class="note">Chạy đúng trang và đúng mã nhận thông báo của điện thoại thật. Máy chủ thông báo của Google được thay bằng bản giả ngay trên máy này,
+    nên độ trễ ở đây <b>không phải</b> độ trễ thật.</p>
+  <p class="note" id="others"></p>
+  <section id="laptop" hidden>
+    <h2>Laptop giả</h2>
+    <div class="row"><button class="tool red" data-do="danger">Gửi NGUY HIỂM</button><button class="tool yellow" data-do="caution">Gửi CHÚ Ý</button></div>
+    <div class="row" style="margin-top:8px"><button class="tool" data-do="on">Bật camera</button><button class="tool" data-do="off">Tắt camera</button>
+      <button class="tool" data-do="crash">Laptop sập đột ngột</button></div>
+    <p class="note" id="waits"></p>
+  </section>
+  <p class="note" id="real" hidden>Đang nối với demo camera thật. Cảnh báo tới từ trang demo.</p>
+  <h2>Tình trạng điện thoại</h2>
+  <div class="row"><label><input type="checkbox" id="online" checked> Có mạng</label>
+    <label>Mạng chậm <select id="delay"><option value="0">0 giây</option><option value="3">3 giây</option><option value="15">15 giây</option></select></label>
+    <button class="tool" id="forget">Gỡ ghép đôi</button></div>
+  <h2>Nhật ký</h2>
+  <ul id="log"></ul>
+</div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const number = Number(new URLSearchParams(location.search).get('phone')) || 1;
+const post = (path, body) => window.fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+const stamp = () => new Date().toLocaleTimeString('vi-VN', {hour12: false}) + ',' + String(Date.now() % 1000).padStart(3, '0');
+function log(text) {
+  const li = document.createElement('li'), time = document.createElement('time');
+  time.textContent = stamp(); li.append(time, text); $('log').prepend(li);
+}
+
+// ---- the parts of Chrome on Android that the page and the service worker use ---------------------
+const handlers = {}, shown = new Map();
+let worker = null, page = null, appOpen = false, state = null, buzzing = [];
+const phoneFetch = (...args) => $('online').checked ? window.fetch(...args) : Promise.reject(new TypeError('Failed to fetch'));
+
+const registration = {
+  async showNotification(title, options = {}) {
+    if (simPhone.permission !== 'granted') throw new TypeError('No notification permission has been granted for this origin.');
+    if (options.silent && options.vibrate) throw new TypeError('Silent notifications must not specify vibration patterns.');
+    if (options.renotify && !options.tag) throw new TypeError('Notifications which set the renotify flag must specify a non-empty tag.');
+    const key = options.tag || 'n' + Math.random(), replaced = shown.has(key);
+    shown.set(key, {key, title, options, t: new Date()});
+    draw();
+    const buzzes = !options.silent && (!replaced || options.renotify);
+    log(`Hiện thông báo: ${title} — ${options.body}` + (buzzes ? ` (rung ${(options.vibrate || [200]).join('-')} ms)` : ' (không rung)'));
+    if (buzzes) buzz(options.vibrate || [200]);
+    if (appOpen) banner(key);
+  },
+  async getNotifications() { return [...shown.values()].map(n => ({title: n.title, data: n.options.data, close: () => remove(n.key)})); },
+  pushManager: {
+    getSubscription: async () => state.subscription && subscription(state.subscription),
+    async subscribe({applicationServerKey}) {
+      const key = btoa(String.fromCharCode(...applicationServerKey)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+      state.subscription = await (await post(`/sim/phone/${number}/subscribe`, {key})).json();
+      log('Đã đăng ký nhận thông báo.');
+      return subscription(state.subscription);
+    },
+  },
+};
+const subscription = json => ({endpoint: json.endpoint, toJSON: () => json});
+
+async function register() {
+  if (!worker) worker = (async () => {
+    const code = await (await phoneFetch('/sw.js')).text();
+    const scope = {registration, addEventListener: (type, handler) => (handlers[type] ||= []).push(handler)};
+    const clients = {matchAll: async () => page ? [{postMessage: data => page.dispatchEvent(new MessageEvent('message', {data})), focus: async () => openApp()}] : [],
+                     openWindow: async () => openApp()};
+    new Function('self', 'clients', 'fetch', code)(scope, clients, phoneFetch);      // the real service worker
+  })().catch(error => { worker = null; throw error; });
+  await worker;
+  return registration;
+}
+async function dispatch(type, event) {
+  const waits = [];
+  for (const handler of handlers[type] || []) handler({...event, waitUntil: promise => waits.push(promise)});
+  for (const result of await Promise.allSettled(waits)) if (result.status === 'rejected') log('Lỗi trong mã nhận thông báo: ' + result.reason.message);
+}
+
+window.simPhone = {
+  permission: 'default',
+  askPermission() {
+    if (this.permission !== 'default') return Promise.resolve(this.permission);
+    $('ask').hidden = false; $('allow').focus();
+    return new Promise(done => {
+      const answer = value => { this.permission = value; $('ask').hidden = true; done(value); };
+      $('allow').onclick = () => answer('granted'); $('block').onclick = () => answer('denied');
+    });
+  },
+  // Called by the first line of the real page inside the phone.
+  lend(win) {
+    const phone = this, container = new win.EventTarget();
+    Object.assign(container, {register, getRegistration: register, ready: Promise.resolve(registration)});
+    Object.defineProperty(win, 'Notification', {configurable: true, value: {get permission() { return phone.permission; }, requestPermission: () => phone.askPermission()}});
+    Object.defineProperty(win.navigator, 'serviceWorker', {configurable: true, value: container});
+    if (!('PushManager' in win)) win.PushManager = function () {};
+    win.fetch = phoneFetch;
+    win.document.documentElement.style.scrollbarWidth = 'none';      // phones draw no scroll bar
+    page = container;
+  },
+};
+
+// ---- the screen ----------------------------------------------------------------------------------
+function card(n) {
+  const el = document.createElement('div'), from = document.createElement('div'), open = document.createElement('button');
+  const title = document.createElement('b'), body = document.createElement('span'), acts = document.createElement('div'), close = document.createElement('button');
+  el.className = 'card'; from.className = 'from'; open.className = 'open'; acts.className = 'acts'; close.className = 'close';
+  from.append(`Chrome · ${n.t.toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'})}`, close);
+  close.textContent = '×'; close.setAttribute('aria-label', 'Gạt thông báo'); close.onclick = () => { remove(n.key); log('Gạt thông báo đi, không trả lời.'); };
+  title.textContent = n.title; body.textContent = n.options.body || ''; open.append(title, body);
+  const tap = action => dispatch('notificationclick', {action, notification: {title: n.title, data: n.options.data, close: () => remove(n.key)}});
+  open.onclick = () => { log('Chạm vào thông báo.'); tap(''); };
+  for (const a of n.options.actions || []) {
+    const b = document.createElement('button'); b.textContent = a.title;
+    b.onclick = () => { log(`Bấm “${a.title}”.`); tap(a.action); }; acts.append(b);
+  }
+  el.append(from, open); if (acts.children.length) el.append(acts);
+  return el;
+}
+const draw = () => $('notes').replaceChildren(...[...shown.values()].sort((a, b) => b.t - a.t).map(card));
+function remove(key) { shown.delete(key); draw(); if ($('banner').dataset.key === key) $('banner').hidden = true; }
+function banner(key) {
+  $('banner').dataset.key = key; $('banner').replaceChildren(card(shown.get(key))); $('banner').hidden = false;
+  clearTimeout(banner.timer); banner.timer = setTimeout(() => { $('banner').hidden = true; }, 6000);
+}
+function buzz(pattern) {
+  buzzing.forEach(clearTimeout); buzzing = []; $('phone').classList.remove('buzz');
+  let at = 0;
+  pattern.forEach((ms, i) => { const on = i % 2 === 0; buzzing.push(setTimeout(() => $('phone').classList.toggle('buzz', on), at)); at += ms; });
+  buzzing.push(setTimeout(() => $('phone').classList.remove('buzz'), at));
+}
+function openApp(hash = '') {
+  if (hash || !$('frame').src) { page = null; $('frame').src = '/sim/app?' + Date.now() + hash; }
+  appOpen = true; $('app').hidden = $('back').hidden = false; $('app').parentElement.classList.add('inApp');
+}
+$('openApp').onclick = () => openApp();
+$('scan').onclick = () => { log('Quét mã QR trên laptop.'); openApp('#code=' + state.code); };
+$('back').onclick = () => { appOpen = false; $('app').parentElement.classList.remove('inApp'); $('app').hidden = $('back').hidden = $('banner').hidden = true; };
+function tick() {
+  const now = new Date(), time = now.toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'});
+  $('clock').textContent = $('barClock').textContent = time;
+  $('date').textContent = now.toLocaleDateString('vi-VN', {weekday: 'long', day: 'numeric', month: 'long'});
+}
+tick(); setInterval(tick, 1000);
+
+// ---- controls ------------------------------------------------------------------------------------
+async function network() {
+  $('barNet').textContent = $('online').checked ? '4G' : 'Không có mạng';
+  await post(`/sim/phone/${number}/network`, {online: $('online').checked, delay_s: Number($('delay').value)});
+}
+$('online').onchange = () => { log($('online').checked ? 'Có mạng trở lại.' : 'Mất mạng.'); network(); };
+$('delay').onchange = network;
+$('forget').onclick = async () => {
+  await post(`/sim/phone/${number}/unsubscribe`); state.subscription = null; worker = null; page = null;
+  for (const type in handlers) delete handlers[type];
+  simPhone.permission = 'default'; shown.clear(); draw(); $('back').click(); $('frame').removeAttribute('src');
+  try { localStorage.removeItem('childsafe-code'); } catch {}
+  log('Đã gỡ ghép đôi. Điện thoại như mới.');
+};
+const said = {danger: 'Laptop gửi NGUY HIỂM.', caution: 'Laptop gửi CHÚ Ý.', on: 'Laptop bật camera.', off: 'Laptop tắt camera.', crash: 'Laptop sập, không báo trước.'};
+document.querySelectorAll('[data-do]').forEach(b => { b.onclick = () => { log(said[b.dataset.do]); post('/sim/laptop/' + b.dataset.do); }; });
+
+(async () => {
+  state = await (await window.fetch(`/sim/phone/${number}`)).json();
+  $('number').textContent = number > 1 ? number : '';
+  $('laptop').hidden = !state.laptop; $('real').hidden = state.laptop;
+  $('waits').textContent = `NGUY HIỂM được nhắc lại sau ${state.remind_s} giây nếu không ai trả lời. Laptop im lặng ${state.lost_s} giây thì điện thoại báo mất liên lạc.`;
+  $('others').append('Thử nhiều phụ huynh: ');
+  for (let n = 1; n <= state.phones; n++) if (n !== number) {
+    const a = document.createElement('a'); a.href = '/sim?phone=' + n; a.target = '_blank'; a.style.color = 'inherit'; a.textContent = 'điện thoại ' + n;
+    $('others').append(a, ' ');
+  }
+  $('online').checked = state.online; $('delay').value = String(state.delay_s);
+  await network();
+  if (state.subscription) { simPhone.permission = 'granted'; await register(); log('Điện thoại đã ghép từ trước.'); }
+  const stream = new EventSource(`/sim/phone/${number}/stream`);
+  let opened = false;
+  stream.onopen = () => { if (opened) location.reload(); opened = true; };      // the program restarted
+  stream.onmessage = async event => {
+    const m = JSON.parse(event.data);
+    if (m.expired) { log(`Một thông báo bị hủy vì điện thoại mất mạng quá lâu (${Math.round(m.held_s)} giây).`); return; }
+    log(`Nhận gói đã mã hóa, ${m.bytes} byte, chờ ở máy chủ ${m.held_s.toFixed(2).replace('.', ',')} giây.`);
+    await dispatch('push', {data: {json: () => m.payload, text: () => JSON.stringify(m.payload)}});
+  };
+})();
+</script>
+</body>
+</html>
