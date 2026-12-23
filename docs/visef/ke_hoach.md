@@ -54,7 +54,7 @@ Máy yếu được giả lập bằng cách tắt GPU và chỉ dùng 4 nhân t
 - Chạy song song model mặt và tay, tính độ sáng và độ nét bằng OpenCV. Hai phần này giảm từ khoảng 263 xuống 190 ms mỗi khung. Trên 22 khung thử, số đo và cảnh báo giống hệt bản cũ.
 - Chạy bộ dò trên GPU tích hợp của Intel bằng OpenVINO. Cả hệ thống giảm từ khoảng 400 xuống 220 ms mỗi khung. Trên 240 ảnh có nhãn, số vật tìm được không đổi: 175/388. Máy không có GPU này thì chạy như cũ.
 - Thử ảnh nhỏ hơn: cỡ 320 tìm được ít vật nhỏ hơn (6 so với 11 trên 28), nên giữ cỡ 640.
-- Đo lại trên một máy yếu thật. Mục tiêu dưới 250 ms mỗi khung, vì hệ thống bỏ khung cũ hơn mức này.
+- Đo lại trên một máy yếu thật. Mục tiêu dưới 250 ms mỗi khung. Từ 23/12 hệ thống chỉ bỏ khung cũ hơn 0,5 giây, nhưng khung càng chậm thì báo càng muộn (`docs/toc_do_phan_ung.md`).
 
 ### Cải thiện kỹ thuật: kiến trúc nhận dạng vật
 

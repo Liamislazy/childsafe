@@ -273,6 +273,12 @@ Phiên webcam 36 giây, 1 người cầm điện thoại ở miệng, YOLO11s: k
   (0,45, CHƯA tinh chỉnh): cùng vật vừa có mask đáng tin ở khung trước thì giữ đáng tin khi
   điểm ≥ 0,45. Vật mới vẫn cần 0,6. Điều này làm NGUY HIỂM dễ đạt hơn; chưa đo báo nhầm/giờ.
 
+## Phản hồi nhanh hơn (2026-12-23)
+
+Các mốc 0,25 giây ở hai mục trên đã đổi: khung được dùng tới 0,5 giây, hai khung được cách nhau
+0,5 giây, và NGUY HIỂM cần 0,4 giây ở gần miệng tính từ khung đầu tiên. Lý do, số đo và cái giá:
+[toc_do_phan_ung.md](toc_do_phan_ung.md).
+
 ## Chạy video có sẵn trên trang demo (2026-12-06)
 
 Nút **Chạy video có sẵn** cho chọn một file video trên máy. Trình duyệt phát file ở tốc độ

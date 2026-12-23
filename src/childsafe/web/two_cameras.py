@@ -26,7 +26,7 @@ from childsafe.vision.stereo import MouthCheck, StereoCalibration, mouth_object_
 from childsafe.vision.two_view import check_pair, main_person, point, unmirror
 
 CALIBRATIONS = ROOT / 'outputs' / 'stereo'
-# One camera must answer within 0.25 s (runtime.stale_frame_s) with frames at most 0.25 s apart (temporal.max_gap_s),
+# One camera must answer within 0.5 s (runtime.stale_frame_s) with frames at most 0.5 s apart (temporal.max_gap_s),
 # or its history starts over. Two together took 0.34 to 0.52 s from picture to answer (medians of four runs with one
 # or two adults per picture; slowest tenth up to 0.72 s) on the demo laptop with its processor held at 68%
 # (23/12/2026), so a session with two cameras gets these instead. Chosen for speed only: how they change missed and
@@ -36,7 +36,7 @@ LIMIT_S, GAP_S = .6, .7
 
 def for_two_cameras(cfg):
     cfg = copy.deepcopy(cfg)
-    cfg.setdefault('runtime', {})['stale_frame_s'] = LIMIT_S
+    cfg.setdefault('runtime', {}).update(stale_frame_s=LIMIT_S, extra_work_s=LIMIT_S)
     cfg['temporal']['max_gap_s'] = GAP_S
     # The knife-in-hand vote needs two frames in its window; at this pace the usual 0.5 and 0.6 s would empty it.
     cfg['rules'].update(held_sharp_max_gap_s=GAP_S, held_sharp_window_s=2 * GAP_S)

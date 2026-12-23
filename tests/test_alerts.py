@@ -59,8 +59,7 @@ def test_unsafe_object_at_mouth_reaches_danger_after_dwell():
     assert levels[0] == NORMAL
     assert DANGER in levels
     first = levels.index(DANGER)
-    # needs N-of-M confirmation plus 0.5 s dwell
-    assert outs[first]["t"] - outs[10]["t"] >= 0.5
+    assert outs[first]["t"] - outs[10]["t"] >= cfg()["rules"]["dwell_danger_s"] - 1e-6
 
 
 def test_safe_object_caps_at_caution():

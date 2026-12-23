@@ -18,7 +18,7 @@ Khoảng cách mask vật tới vùng miệng là khoảng cách tương đối 
 
 Giữ nguy cơ gần nhất tối đa 0,8 giây khi mất miệng; không tăng dwell từ bằng chứng giữ lại. Mất quan sát dài, rời khung và nguồn ngắt kết thúc sự kiện với lý do khác nhau. Cooldown chỉ chặn notification, không hạ danger. Mất model hiển thị hạn chế và xóa classification cache.
 
-Temporal tích phân các khoảng true-to-true trong cửa sổ 10/30 giây, cần 3/30 giây, không nối khoảng mất frame >0,25 giây. Dwell tích lũy từ bằng chứng tin cậy mới sau xác nhận cửa sổ. Tọa độ cũ không tính thời gian. N-of-M chỉ còn là primitive legacy; runtime không đếm frame. Tốc độ quá chậm được log; không đổi ngưỡng theo FPS.
+Temporal tích phân các khoảng true-to-true trong cửa sổ 0,75 giây, cần 0,1 giây, không nối khoảng mất frame >0,5 giây (trước 23/12/2026: 10/30 và 0,25 giây, xem [toc_do_phan_ung.md](toc_do_phan_ung.md)). Dwell tích lũy từ bằng chứng tin cậy mới sau xác nhận cửa sổ. Tọa độ cũ không tính thời gian. N-of-M chỉ còn là primitive legacy; runtime không đếm frame. Tốc độ quá chậm được log; không đổi ngưỡng theo FPS.
 
 ## Chạy cục bộ
 

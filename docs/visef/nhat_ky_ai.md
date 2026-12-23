@@ -22,10 +22,11 @@ Bản nháp do Claude lập từ lịch sử mã nguồn và phiên làm việc.
 | 23/12/2026 | Đồng bộ thư mục `childsafe` lên `main` (`ae22062`), giữ lại bản vá stereo 22/12, sửa đường dẫn Python 3.12 trong `.venv/pyvenv.cfg`, cập nhật `docs/visef/ke_hoach.md`, `docs/visef/huong_dan_22_27_12.md`, `measure_two_cameras.py` và `score_two_cameras.py` theo Google Doc (mốc 09/01–15/01/2027, chuyển đo tải/đồng bộ sang `23/`). | |
 | 23/12/2026 | Thêm chế độ hai camera vào trang demo: hai hình cạnh nhau, camera nào thấy nguy hiểm cũng báo, hiện khoảng cách bằng cm nếu đã hiệu chuẩn. AI chọn giới hạn thời gian riêng cho hai camera (0,6; 0,7 và 1,4 giây) theo tốc độ máy. Tìm mặt và tay của nhiều người cùng lúc thay vì lần lượt, kết quả giống hệt nhưng nhanh hơn. Chưa đo tỉ lệ bỏ sót và báo nhầm với hai camera thật, nhóm cần đo. | |
 | 23/12/2026 | Nhóm yêu cầu phân loại vật có hại và không có hại, ví dụ bé uống nước bằng cốc thì không báo. AI xếp 80 tên của YOLO vào bốn mức, viết luật và test, ghi lý do ở `docs/phan_loai_vat.md`. AI cũng sửa lỗi báo NGUY HIỂM khi điểm nhận dạng đồ ăn tụt trong một khung. Lý do không có nguồn là suy luận, hai nguồn chưa đọc được. Nhóm cần duyệt bảng và đo báo nhầm khi uống nước thật. | |
+| 23/12/2026 | Nhóm yêu cầu app phản hồi nhanh hơn. AI đo từng bước, tìm ra lịch sử bị xoá vì giới hạn 0,25 giây, cho mô hình mặt và tay chạy cùng lúc với YOLO, viết mô phỏng và test. AI chọn các mốc thời gian mới (0,5; 0,75; 0,6 và 0,4 giây) bằng mô phỏng, chưa có người thật. Nhóm cần tự thử, đếm báo nhầm và chốt lại các mốc này. | |
 
 ## Việc AI không làm
 
-- Không đo với hai camera thật, không gán nhãn, không kết luận. Không chọn ngưỡng cảnh báo; riêng trọng số và ngưỡng của "ý kiến thứ hai" (23/12) do AI khớp trên bài nháp.
+- Không đo với hai camera thật, không gán nhãn, không kết luận. Trọng số và ngưỡng của "ý kiến thứ hai" (23/12) do AI khớp trên bài nháp; các mốc thời gian của cảnh báo (23/12) do AI chọn bằng mô phỏng, chờ nhóm thử và chốt.
 - Mọi con số trong `docs/stereo_hai_camera.md` là mô phỏng, không được ghi vào báo cáo như kết quả đo.
 
 ## Nhóm cần tự giải thích được

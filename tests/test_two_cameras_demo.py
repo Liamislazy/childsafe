@@ -174,7 +174,7 @@ def test_two_cameras_get_longer_limits_and_one_camera_keeps_its_own(demo):
     two_hash = demo.pipeline.provenance['config_sha256']
     page.post('/api/camera/end', params=dict(token=page.token))
     page = Page(demo, cameras=1)
-    assert page.start['stale_frame_s'] == .25 and demo.pipeline.cfg is demo.cfg
+    assert page.start['stale_frame_s'] == demo.cfg['runtime']['stale_frame_s'] and demo.pipeline.cfg is demo.cfg
     alone = [page.snap(KNIFE, step=step).json() for _ in range(8)]
     assert max(s['level'] for s in alone) < 2            # as before: one camera's history starts over after a long gap
     assert demo.pipeline.provenance['config_sha256'] != two_hash

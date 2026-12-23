@@ -51,6 +51,7 @@ class PersonStateRequired(TypedDict):
 
 class PersonState(PersonStateRequired,total=False):
     object_label: str
+    looked: tuple | None                       # (box, alone, pictures in a row, time) of the last look for face and hands
     classified: tuple
     classified_hand: tuple
     obj_result: tuple

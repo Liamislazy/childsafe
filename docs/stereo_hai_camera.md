@@ -56,7 +56,7 @@ Mỗi ô là trung vị của hai lần đo. Hai lần khác nhau vì máy tự 
 
 Hai camera chậm hơn khoảng 1,5 đến 2 lần. Hai phía chạy song song và dùng chung một bộ YOLO, một bộ phân loại.
 
-Vì chậm hơn nên phiên hai camera có giới hạn riêng: hình được phép cũ tới 0,6 giây (một camera: 0,25), hai lượt cách nhau tới 0,7 giây (một camera: 0,25), và luật "cầm dao trong tay" xét trong 1,4 giây (một camera: 0,6). Ba số này chọn theo tốc độ máy.
+Vì chậm hơn nên phiên hai camera có giới hạn riêng: hình được phép cũ tới 0,6 giây (một camera: 0,5), hai lượt cách nhau tới 0,7 giây (một camera: 0,5), và luật "cầm dao trong tay" xét trong 1,4 giây (một camera: 0,6). Ba số này chọn theo tốc độ máy.
 
 **Lưu ý cho bản một camera:** khi CPU bị giữ ở 68%, có hai người trong hình thì một lượt mất khoảng 300 ms, vượt giới hạn 250 ms, nên gần như hình nào cũng bị bỏ (27/28 ở lần đo cuối) và trang hiện "chưa có kết quả mới". Với một người, 13/35 hình bị bỏ. Trước khi demo phải cắm sạc chính hãng và chọn chế độ quạt nhanh.
 

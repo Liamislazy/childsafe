@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 import math
 from pathlib import Path
+import threading
 import time
 
 import cv2
@@ -17,10 +18,10 @@ from childsafe.classifier.fusion import describe
 from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
-from childsafe.vision.elevated import ElevatedQuality, object_proximity
+from childsafe.vision.elevated import ElevatedQuality, light, object_proximity
 from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
                                      sharp_without_hand)
-from childsafe.vision.people import detect_person
+from childsafe.vision.people import EarlyLook, detect_person
 from childsafe.runtime.contracts import PersonState
 
 OBJ_COLUMNS = ['p_unsafe_raw','p_unsafe_cal','obj_class','obj_conf','p_unknown_cal']
@@ -31,6 +32,17 @@ class SceneLandmarks:
     people: dict = field(default_factory=dict)
     boxes: dict = field(default_factory=dict)
     objects: list = field(default_factory=list)
+
+
+def _once(function, *args):
+    """A call that is worked out the first time it is asked for, from any thread, and remembered."""
+    lock, kept = threading.Lock(), []
+    def answer():
+        with lock:
+            if not kept:
+                kept.append(function(*args))
+        return kept[0]
+    return answer
 
 
 class FramePipeline:
@@ -375,22 +387,37 @@ class FramePipeline:
             if stage=='classifier_s':
                 self._classifier_cost_s=.8*getattr(self,'_classifier_cost_s',elapsed)+.2*elapsed
 
-    def _find_landmarks(self, rgb, people, scene):
+    def _find_landmarks(self, rgb, people, scene, early={}):
         """Face and hands of everyone side by side: each person has their own models, and the points are the same.
         Two people took 65 ms instead of 120 on the demo laptop. One person's failure leaves the others."""
         if len(people) == 1:
-            answers = [lambda: detect_person(people[0][1]['landmarks'], rgb, *people[0][2])]
+            answers = [lambda: detect_person(people[0][1]['landmarks'], rgb, *people[0][2],
+                                             early=early.get(people[0][0]))]
         else:
-            if getattr(self, '_people_workers', None) is None:
-                self._people_workers = ThreadPoolExecutor(max(2, self.tracker.max_people), 'childsafe-people')
-            answers = [self._people_workers.submit(detect_person, state['landmarks'], rgb, *given).result
-                       for _, state, given in people]
+            answers = [self._workers().submit(detect_person, state['landmarks'], rgb, *given, early=early.get(pid)).result
+                       for pid, state, given in people]
         for (pid, state, _), answer in zip(people, answers):
             try:
                 scene.people[pid] = answer()
                 state['error'] = ''
             except Exception as exc:
                 state['error'] = type(exc).__name__
+
+    def _workers(self):
+        if getattr(self, '_people_workers', None) is None:
+            self._people_workers = ThreadPoolExecutor(max(2, self.tracker.max_people), 'childsafe-people')
+        return self._people_workers
+
+    def _start_early(self, rgb, t):
+        """Look for the face and hands of everyone in the last two pictures while the object detector is still busy
+        with this one (vision/people.py EarlyLook)."""
+        early = {}
+        for pid, state in self.states.items():
+            box, lone, times, when = state.get('looked') or (None, False, 0, t)
+            if times > 1 and t-when <= self.cfg['temporal']['max_gap_s'] and state['landmarks'] is not None:
+                early[pid] = EarlyLook(self._workers().submit, state['landmarks'], rgb, box, lone, t,
+                                       self.cfg.get('landmarks', {}))
+        return early
 
     def process(self, rgb, t, *, received_t=None, frame_age_s=0., frame_valid=True, source_ok=True,
                 processing_deadline=None):
@@ -402,10 +429,23 @@ class FramePipeline:
         prior_processors = ({pid:copy.deepcopy(state['processor']) for pid,state in self.states.items()}
                             if processing_deadline is not None else {})
         h, w = rgb.shape[:2]
-        valid = frame_valid and frame_age_s <= self.cfg.get('runtime', {}).get('stale_frame_s', .25)
+        rt = self.cfg.get('runtime', {})
+        stale_s = rt.get('stale_frame_s', .25)
+        valid = frame_valid and frame_age_s <= stale_s
         valid = valid and (processing_deadline is None or start <= processing_deadline)
+        # Extra looks stop here, so that frames stay quick; a frame is thrown away only after processing_deadline.
+        extra_deadline = (None if processing_deadline is None else
+                          processing_deadline-max(0., stale_s-rt.get('extra_work_s', stale_s)))
         scene = SceneLandmarks()
-        detections = self._timed('detector_s',self.detector.detect,rgb) if valid and source_ok else []
+        early = self._start_early(rgb, t) if valid and source_ok else {}
+        whole = _once(light, rgb)              # the light in the whole picture, for everyone whose face is not seen
+        if any(not state['features'].get('face_ok') for state in self.states.values()):
+            self._workers().submit(whole)
+        try:
+            detections = self._timed('detector_s',self.detector.detect,rgb) if valid and source_ok else []
+        finally:
+            if early:                          # each person's models look at one picture at a time
+                self._timed('landmarks_s', wait, [e.answer for e in early.values()])
         active, retired = self.tracker.update(detections, t) if valid and source_ok else ([], set())
         retry_pid=None
         if active:
@@ -440,18 +480,21 @@ class FramePipeline:
                 landmark_cfg=dict(self.cfg.get('landmarks',{}))
                 landmark_cfg['hand_roi_retry']=bool(landmark_cfg.get('hand_roi_retry',False)
                     and pid==retry_pid and not track.ambiguous)
-                visible.append((pid,state,(box,t,landmark_cfg,len(active)==1 and not track.ambiguous,processing_deadline)))
+                visible.append((pid,state,(box,t,landmark_cfg,len(active)==1 and not track.ambiguous,extra_deadline)))
         if visible:
-            self._timed('landmarks_s',self._find_landmarks,rgb,visible,scene)
+            self._timed('landmarks_s',self._find_landmarks,rgb,visible,scene,early)
+        looked = {pid: (given[0], given[3]) for pid, _, given in visible}
+        for pid, state in self.states.items():
+            state['looked'] = (*looked[pid], (state.get('looked') or (0, 0, 0))[2] + 1, t) if pid in looked else None
         ambiguous = {p.person_id for p in active if p.ambiguous}
         # Whose hand is whose: duplicates across crops go to the person whose mouth they are
         # clearly closer to; only truly unclear hands make people ambiguous (see resolve_hands).
         ambiguous |= resolve_hands(scene.people, scene.boxes)
         scene.objects = [d for d in detections if d.label != 'person']
-        roi_found = self._zoom_detect(rgb, scene, active, ambiguous,processing_deadline) if valid and source_ok else 0
+        roi_found = self._zoom_detect(rgb, scene, active, ambiguous,extra_deadline) if valid and source_ok else 0
         self.second_opinion.answers = {}
         if scene.objects and self.second_opinion.ready:
-            scene.objects = self._timed('second_opinion_s', self._look_again, rgb, scene, processing_deadline)
+            scene.objects = self._timed('second_opinion_s', self._look_again, rgb, scene, extra_deadline)
         assignments=assign_objects(scene.objects,active,scene.people,
                                    self.cfg.get('quality',{}).get('max_hand_object_ratio',1.5))
         assigned=assignments.owned
@@ -506,7 +549,7 @@ class FramePipeline:
                                          evidence_ok=pid not in ambiguous))
             obj_result = None
             # Landmarks are in original coordinates; quality crops must use that same image.
-            f.update(self._timed('quality_s',state['quality'].measure,rgb,lm,f))
+            f.update(self._timed('quality_s',state['quality'].measure,rgb,lm,f,whole))
             if state['error']:
                 f['quality_reasons'].append('landmark model unavailable')
             objects = assigned[pid]
@@ -555,7 +598,7 @@ class FramePipeline:
                 classification_budget=max(self.cfg.get('cascade',{}).get('classify_min_budget_s',.04),
                                           getattr(self,'_classifier_cost_s',0.))+.01
                 if (self.classifier is not None and pid not in ambiguous and not recent
-                        and (processing_deadline is None or processing_deadline-time.perf_counter()>=classification_budget)):
+                        and (extra_deadline is None or extra_deadline-time.perf_counter()>=classification_budget)):
                     try:
                         box = tuple(int(v) for v in obj.box)
                         box = (max(0,box[0]),max(0,box[1]),min(w,box[2]),min(h,box[3]))
@@ -601,7 +644,7 @@ class FramePipeline:
             d_exit = self.cfg['temporal']['d_exit']
             suspicious_hand = math.isfinite(hand_distance) and hand_distance <= d_exit
             if (obj is None and suspicious_hand and pid not in ambiguous
-                    and (processing_deadline is None or time.perf_counter()<processing_deadline)):
+                    and (extra_deadline is None or time.perf_counter()<extra_deadline)):
                 hand_result = self._hand_crop_fallback(state, rgb, f, t)
                 if hand_result is not None:
                     obj_result = hand_result
@@ -672,7 +715,7 @@ class FramePipeline:
         # A later person's work may expire the whole shared source sample.
         expired = processing_deadline is not None and time.perf_counter() > processing_deadline
         if processing_deadline is not None:
-            self._lighten(expired or frame_age_s > self.cfg.get('runtime', {}).get('stale_frame_s', .25))
+            self._lighten(time.perf_counter() > extra_deadline or frame_age_s > stale_s)
         if expired:
             outputs = []
             for f in rows:
