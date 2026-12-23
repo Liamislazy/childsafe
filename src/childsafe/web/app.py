@@ -8,10 +8,12 @@ from __future__ import annotations
 
 import base64
 import asyncio
+import functools
 import io
 import math
 import threading
 import time
+from contextlib import nullcontext
 from pathlib import Path
 
 import numpy as np
@@ -34,6 +36,7 @@ from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
 from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, reason_vi
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
+from childsafe.web.two_cameras import MouthDistance, SecondCamera, for_two_cameras, newest_calibration, together
 from childsafe.web.simulation import PHONE_MIN_GAP_S, SCENES, phone_message, scenes_for_page
 
 STATIC = Path(__file__).parent / "static"
@@ -179,6 +182,7 @@ class RuntimeDemo(Demo):
         self.recording_full = False
         self.prev_frame_t = None
         self.notifier = None    # childsafe.notify.PhoneNotifier when phone alerts are configured
+        self.second, self.distance = None, None     # camera 2 and its calibration, once the page asks for them
 
     def reset(self):
         self.pipeline.reset()
@@ -189,14 +193,42 @@ class RuntimeDemo(Demo):
         self.slots = {}
         if getattr(self, 'escalation', None) is not None:
             self.escalation.reset()
+        for part in (getattr(self, 'second', None), getattr(self, 'distance', None)):
+            if part is not None:
+                part.reset()
 
-    def _slot(self, shown_ids):
+    def add_second_camera(self):
+        """Load what a second camera needs (once; about a second), and the newest calibration if there is one."""
+        with self.lock:
+            if self.second is None:
+                self.second = SecondCamera(self.pipeline, for_two_cameras(self.cfg))
+            path, self.distance = newest_calibration(), None
+            try:
+                self.distance = path and MouthDistance(path)
+            except (OSError, ValueError, KeyError) as exc:
+                return {'calibration': None, 'error': f'Không đọc được file hiệu chuẩn {path.name} ({type(exc).__name__}).'}
+            return {'calibration': path and self.distance.name, 'made': path and self.distance.made}
+
+    def use_cameras(self, count):
+        """Limits for a new session (reset() follows); returns how old a frame may get."""
+        cfg = self.second.pipeline.cfg if count == 2 else self.cfg
+        with self.lock:
+            self.cameras = count
+            if getattr(getattr(self, 'pipeline', None), 'cfg', cfg) is not cfg:
+                self.pipeline.cfg = cfg
+                self.pipeline.provenance = self.provenance = dict(self.provenance, config_sha256=config_hash(cfg))
+                if self.second is not None:
+                    self.second.pipeline.provenance = self.provenance
+        return cfg.get('runtime',{}).get('stale_frame_s',.25)
+
+    def _slot(self, shown_ids, view=None):
         """Short display number per person (1, 2, ...). Internal track IDs never repeat (alert
         history must not pass between people), so they keep climbing; the page shows a slot that is
         freed when the person is no longer shown and reused for the next one."""
-        slots = getattr(self, 'slots', None)
+        view = view or self
+        slots = getattr(view, 'slots', None)
         if slots is None:
-            slots = self.slots = {}
+            slots = view.slots = {}
         for pid in [k for k in slots if k not in shown_ids]:
             del slots[pid]
         for pid in shown_ids:
@@ -205,14 +237,16 @@ class RuntimeDemo(Demo):
                 slots[pid] = next(n for n in range(1, len(used) + 2) if n not in used)
         return slots
 
-    def session_csv(self):
+    def session_csv(self, camera=1):
         import pandas as pd
         with self.lock:
-            return pd.DataFrame(self.rows).to_csv(index=False)
+            return pd.DataFrame((self if camera == 1 else self.second).rows).to_csv(index=False)
 
     def close(self):
         if getattr(self, 'notifier', None) is not None:
             self.notifier.close()
+        if getattr(self, 'second', None) is not None:
+            self.second.close()
         self.pipeline.close()
 
     def frame(self, body, kind, severity, mode, *, deadline=None, frame_age_s=0.,
@@ -245,20 +279,85 @@ class RuntimeDemo(Demo):
                     raise
             return self._publish_frame(rgb,scene,out,t,frame_gap,sequence,capture_t,clock_uncertainty_s)
 
+    def frame_pair(self, bodies, kind, severity, *, gap_s, deadline=None, frame_age_s=0.,
+                   sequence=None,capture_t=None,clock_uncertainty_s=None,session_epoch=None):
+        """One moment seen by both cameras. If camera 2's side fails, camera 1's result still stands."""
+        decode_start = time.perf_counter()
+        frames = [_decode(body) for body in bodies]
+        if kind in KINDS and severity > 0:
+            frames = [corrupt(rgb, kind, severity, seed=int(time.time()*1000) % (1 << 30)) for rgb in frames]
+        decode_s = time.perf_counter()-decode_start
+        stamp = (sequence,capture_t,clock_uncertainty_s)
+        with self.lock:
+            if session_epoch is not None:
+                with session_epoch.publication():
+                    pass
+            t = time.perf_counter()-self.t0
+            prev = getattr(self, 'prev_frame_t', None)
+            frame_gap = t-prev if prev is not None else 0.
+            timing = dict(frame_age_s=frame_age_s, processing_deadline=deadline)
+            start = time.perf_counter()
+            other = self.second.process(frames[1], t, **timing)
+            try:
+                scene, _, out = self.pipeline.process(frames[0], t, **timing)
+            finally:
+                failure = other.exception()          # waits: both must be done before anything is published or reset
+            out['decode_s'] = decode_s
+            parts = [(frames[0],scene,out)]
+            if failure is None:
+                scene2, _, out2 = other.result()
+                out2['decode_s'] = decode_s
+                parts.append((frames[1],scene2,out2))
+            try:
+                with (session_epoch.publication() if session_epoch is not None else nullcontext()):
+                    self.prev_frame_t = t
+                    views = [self._describe(rgb,scene,out,frame_gap,*stamp,view=view)
+                             for view,(rgb,scene,out) in zip((self,self.second),parts)]
+                    loudest = max((out for _,_,out in parts), key=lambda out: out.get('notify_level', out['level']))
+                    escalation, trouble = self._alert(loudest, t)
+            except FrameRejected:
+                for pipeline in (self.pipeline, self.second.pipeline):
+                    pipeline.reset(pipeline.session_id)
+                raise
+            views[0]['limitations'] += trouble
+            result = {'t':t,'runtime_session_id':self.pipeline.session_id,'views':views,'overall':together(views),
+                      'escalated':escalation.active,'escalate_after_s':escalation.after_s,
+                      'camera2_error':type(failure).__name__ if failure is not None else '',
+                      'notify':any(v['notify'] for v in views),'expired':all(v['expired'] for v in views),
+                      'distance':None,'frame_gap_ms':round(frame_gap*1000,1),'max_gap_ms':views[0]['max_gap_ms'],
+                      'ms':round((time.perf_counter()-start)*1000,1)}
+            if self.distance is not None and len(parts) == 2 and not any(v['expired'] for v in views):
+                try:
+                    result['distance'] = self.distance(t, [out for _,_,out in parts],
+                        [self.pipeline.geometry_inputs,self.second.pipeline.geometry_inputs],
+                        [(v['width'],v['height']) for v in views], gap_s)
+                except Exception as exc:         # shown next to the alerts, so it must never stop them
+                    result['distance'] = {'cm':None,'at_least_cm':None,'problem':f'Không đo được cm ({type(exc).__name__}).'}
+            return result
+
     def _publish_frame(self,rgb,scene,out,t,frame_gap,sequence,capture_t,clock_uncertainty_s):
         self.prev_frame_t = t
+        result = self._describe(rgb,scene,out,frame_gap,sequence,capture_t,clock_uncertainty_s)
+        escalation, trouble = self._alert(out, t)
+        result['limitations'] += trouble
+        return {'t':t, **result, 'escalated':escalation.active, 'escalate_after_s':escalation.after_s}
+
+    def _describe(self,rgb,scene,out,frame_gap,sequence,capture_t,clock_uncertainty_s,view=None):
+        """Record one camera's rows and say what the page shows. `view` holds that camera's pipeline and history."""
+        view = view or self
+        pipeline = view.pipeline
         for row in out['feature_rows']:
             row.update(browser_sequence=sequence,browser_capture_t=capture_t,
                        clock_uncertainty_s=clock_uncertainty_s,decode_s=out.get('decode_s',0.),
                        processed_gap_s=frame_gap)
-        if not self.recording_full:
-            if len(self.rows)+len(out['feature_rows']) <= 100000:
-                self.rows.extend(dict(row) for row in out['feature_rows'])
+        if not view.recording_full:
+            if len(view.rows)+len(out['feature_rows']) <= 100000:
+                view.rows.extend(dict(row) for row in out['feature_rows'])
             else:
-                self.recording_full = True
+                view.recording_full = True
         people = []
         shown = _displayed_people(out['persons'])
-        slots = self._slot([p['person_id'] for p in shown])
+        slots = self._slot([p['person_id'] for p in shown], view)
         for person in shown:
             pid = person['person_id']
             lm = scene.people.get(pid)
@@ -293,7 +392,7 @@ class RuntimeDemo(Demo):
                 'yolo_label': features.get('object_label', ''),
                 'mask_reliable': bool(features.get('mask_reliable')),
                 'object_localized':bool(features.get('object_present')),
-                'object_box':_held_box(self.pipeline,pid) if features.get('object_present') else None,
+                'object_box':_held_box(pipeline,pid) if features.get('object_present') else None,
                 'mask_temporally_stable':bool(features.get('mask_temporally_stable')),
                 'candidate_localization':features.get('candidate_localization',''),
                 'object_mask_pixels':features.get('object_mask_pixels',0),
@@ -317,17 +416,17 @@ class RuntimeDemo(Demo):
                     contour = max(contours, key=cv2.contourArea)
                     polygon = cv2.approxPolyDP(contour, .003*cv2.arcLength(contour, True), True)[:,0,:].tolist()
             objects.append({'label':obj.label, 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
-        detector = self.pipeline.detector
-        scope = product_scope(self.cfg, self.pipeline.detector, self.pipeline.second_opinion.names)
+        detector = pipeline.detector
+        scope = product_scope(self.cfg, pipeline.detector, pipeline.second_opinion.names)
         limitations = ['Chưa hiệu chuẩn camera.']
         if scope['unlocalized_examples']:
             limitations.append('Chưa có model nhận riêng: '+', '.join(scope['unlocalized_examples'])+'.')
-        if hasattr(self.pipeline.detector, 'supplemental') and not self.pipeline.detector.supplemental.ok:
+        if hasattr(pipeline.detector, 'supplemental') and not pipeline.detector.supplemental.ok:
             limitations.append('Model vật bổ sung lỗi hoặc thiếu; không tính các lớp mới là đang hoạt động.')
-        selection = getattr(self.pipeline, 'detector_selection', {})
+        selection = getattr(pipeline, 'detector_selection', {})
         if selection.get('fallback'):
             limitations.append('Không dùng được detector GPU đã cấu hình; đang dùng '+selection['file']+'.')
-        if self.recording_full:
+        if view.recording_full:
             limitations.append('Bộ nhớ số liệu đã đầy: tải phiên hiện tại rồi Reset alerts để bắt đầu phiên mới.')
         if not detector.ok:
             limitations.append('Detector không sẵn sàng: '+getattr(detector,'error',''))
@@ -335,6 +434,27 @@ class RuntimeDemo(Demo):
             limitations.append('Chưa phát hiện người: đưa người và tay vào khung hình, tăng ánh sáng.')
         if any(row.get('roi_budget_skips',0) for row in out['feature_rows']):
             limitations.append('Thiếu thời gian để dò vật trong vùng nhỏ ở ảnh này; có thể bỏ sót vật ở xa.')
+        max_gap = getattr(pipeline, 'cfg', self.cfg)['temporal'].get('max_gap_s',.25)
+        if frame_gap > max_gap or out['inference_s'] > max_gap:
+            limitations.append(f'Khoảng giữa hai frame {frame_gap*1000:.0f} ms (xử lý {out["inference_s"]*1000:.0f} ms) '
+                               f'vượt {max_gap*1000:.0f} ms: lịch sử cảnh báo bị đặt lại nên DANGER không tích lũy được. '
+                               'Giảm số người trong khung, đóng ứng dụng nặng, hoặc dùng GPU.')
+        return {'runtime_session_id':pipeline.session_id,
+                'width':rgb.shape[1], 'height':rgb.shape[0], 'people':people, 'objects':objects,
+                'level':out['level'], 'level_name':LEVEL_NAMES[out['level']],
+                'green':out['green'], 'observation':out['observation'],
+                'caregiver_action':caregiver_action(out['level'], out['observation'], out['green']),
+                'reason':reason_vi(out['reason']), 'limitations':limitations,
+                'notify':any(p['notify'] for p in people),
+                'detector_ok':detector.ok, 'classifier_ok':pipeline.classifier is not None and not pipeline.classifier_error,
+                'ms':round(out['inference_s']*1000,1), 'frame_gap_ms':round(frame_gap*1000,1),
+                'expired':bool(out.get('expired', False)),
+                'max_gap_ms':round(max_gap*1000,1), 'live_model':self.live_name}
+
+    def _alert(self, out, t):
+        """Phone alerts and lasting cautions, from the frame (with two cameras: from the louder camera).
+        Returns the escalation state and lines for the page's list of current limits."""
+        limitations = []
         # A CAUTION that lasts is sent to the phone as urgent (alerts/escalation.py). Notification only:
         # the level shown and written to the session rows stays CAUTION.
         escalation = getattr(self, 'escalation', None)
@@ -358,23 +478,7 @@ class RuntimeDemo(Demo):
                     escalation.after_s, reason_vi(out.get('notify_reason', out['reason'])), time.strftime('%H:%M:%S')))
             if notifier.status['last_error']:
                 limitations.append('Chưa gửi được cảnh báo tới điện thoại ('+notifier.status['last_error']+').')
-        max_gap = self.cfg['temporal'].get('max_gap_s',.25)
-        if frame_gap > max_gap or out['inference_s'] > max_gap:
-            limitations.append(f'Khoảng giữa hai frame {frame_gap*1000:.0f} ms (xử lý {out["inference_s"]*1000:.0f} ms) '
-                               f'vượt {max_gap*1000:.0f} ms: lịch sử cảnh báo bị đặt lại nên DANGER không tích lũy được. '
-                               'Giảm số người trong khung, đóng ứng dụng nặng, hoặc dùng GPU.')
-        return {'t':t,'runtime_session_id':self.pipeline.session_id,
-                'width':rgb.shape[1], 'height':rgb.shape[0], 'people':people, 'objects':objects,
-                'level':out['level'], 'level_name':LEVEL_NAMES[out['level']],
-                'green':out['green'], 'observation':out['observation'],
-                'caregiver_action':caregiver_action(out['level'], out['observation'], out['green']),
-                'reason':reason_vi(out['reason']), 'limitations':limitations,
-                'notify':any(p['notify'] for p in people),
-                'escalated':escalation.active, 'escalate_after_s':escalation.after_s,
-                'detector_ok':detector.ok, 'classifier_ok':self.pipeline.classifier is not None and not self.pipeline.classifier_error,
-                'ms':round(out['inference_s']*1000,1), 'frame_gap_ms':round(frame_gap*1000,1),
-                'expired':bool(out.get('expired', False)),
-                'max_gap_ms':round(max_gap*1000,1), 'live_model':self.live_name}
+        return escalation, limitations
 
 
 def create_app(demo: Demo) -> FastAPI:
@@ -386,8 +490,10 @@ def create_app(demo: Demo) -> FastAPI:
     session_epoch = None
 
     @app.post('/api/camera/start')
-    async def camera_start(client_t: float):
+    async def camera_start(client_t: float, cameras: int = 1):
         nonlocal session_epoch
+        if cameras not in (1,2) or (cameras == 2 and getattr(demo,'second',None) is None):
+            return JSONResponse({'error':'camera 2 not ready'},status_code=422)
         if processing.locked():
             return JSONResponse({'error':'camera busy'},status_code=503)
         try:
@@ -397,13 +503,22 @@ def create_app(demo: Demo) -> FastAPI:
                     session_epoch.cancel()
                 token = result['token']
                 session_epoch = SessionEpoch(lambda:lease.check(token))
+                if hasattr(demo,'use_cameras'):
+                    lease.stale_s = await run_in_threadpool(demo.use_cameras,cameras)
                 await run_in_threadpool(demo.reset)
                 demo.session_start_s=time.perf_counter()-getattr(demo,'t0',time.perf_counter())
                 demo.session_end_s=None
-                result.update(t=demo.session_start_s,runtime_session_id=getattr(getattr(demo,'pipeline',None),'session_id',None))
+                result.update(stale_frame_s=lease.stale_s,t=demo.session_start_s,runtime_session_id=getattr(getattr(demo,'pipeline',None),'session_id',None))
             return result
         except FrameRejected as exc:
             return JSONResponse({'error':str(exc)},status_code=409)
+
+    @app.post('/api/camera/second')
+    async def camera_second():
+        """Before a session with two cameras: loading here keeps it out of the clock exchange of /api/camera/start."""
+        if not isinstance(demo,RuntimeDemo):
+            return Response(status_code=404)
+        return await run_in_threadpool(demo.add_second_camera)
 
     @app.post('/api/camera/sync')
     async def camera_sync(token: str, client_t: float):
@@ -525,7 +640,10 @@ def create_app(demo: Demo) -> FastAPI:
 
     @app.post("/api/frame")
     async def frame(request: Request, kind: str = "", severity: int = 0, mode: str = "hand",
-                    token: str = '', sequence: int = -1, capture_t: float = float('nan')):
+                    token: str = '', sequence: int = -1, capture_t: float = float('nan'),
+                    first: int = 0, pair_gap: float = .05):
+        # first: with two cameras, how many bytes of the body are camera 1's image; camera 2's follows.
+        # pair_gap: seconds between the two images, .05 (the most the distance check accepts) when unknown.
         # Inference must not block the event loop (/info/reset can remain responsive).
         # Reject overlap rather than queuing old images behind the current frame.
         if processing.locked():
@@ -541,11 +659,17 @@ def create_app(demo: Demo) -> FastAPI:
             if not isinstance(demo,RuntimeDemo):
                 return JSONResponse(await run_in_threadpool(demo.frame, body, kind, severity, mode))
             try:
+                if first and (demo.second is None or not 0 < first < len(body)):
+                    return JSONResponse({'error':'camera 2 not ready or image sizes wrong'},status_code=422)
                 deadline, age = lease.frame(token,sequence,capture_t)
-                result = await run_in_threadpool(demo.frame, body, kind, severity, mode,
-                                                deadline=deadline,frame_age_s=age,sequence=sequence,
-                                                capture_t=capture_t,clock_uncertainty_s=lease.uncertainty,
-                                                session_epoch=session_epoch)
+                timing = dict(deadline=deadline,frame_age_s=age,sequence=sequence,capture_t=capture_t,
+                              clock_uncertainty_s=lease.uncertainty,session_epoch=session_epoch)
+                if first:
+                    result = await run_in_threadpool(functools.partial(
+                        demo.frame_pair, (body[:first],body[first:]), kind, severity,
+                        gap_s=pair_gap if pair_gap >= 0 else 1., **timing))      # NaN too: not the same moment
+                else:
+                    result = await run_in_threadpool(functools.partial(demo.frame, body, kind, severity, mode, **timing))
                 lease.check(token)  # Stop/expiry while inference ran discards the reply.
                 result['clock_uncertainty_s'] = lease.uncertainty
                 result['age_scope'] = 'browser snapshot to server; not camera sensor latency'
@@ -573,11 +697,13 @@ def create_app(demo: Demo) -> FastAPI:
         return {"ok": True}
 
     @app.get('/api/session.csv')
-    def session_csv():
-        if not isinstance(demo, RuntimeDemo):
+    def session_csv(camera: int = 1):
+        """Camera 2's rows are a file of their own: the metrics are defined for one camera's session."""
+        if not isinstance(demo, RuntimeDemo) or camera not in (1,2) or (camera == 2 and demo.second is None):
             return Response(status_code=404)
-        return Response(demo.session_csv(), media_type='text/csv',
-                        headers={'Content-Disposition':'attachment; filename="camera_session.csv"'})
+        name = 'camera_session.csv' if camera == 1 else 'camera2_session.csv'
+        return Response(demo.session_csv(camera), media_type='text/csv',
+                        headers={'Content-Disposition':f'attachment; filename="{name}"'})
 
     @app.post('/api/annotation')
     async def annotation(token: str, action: str, label: str='uncertain'):
@@ -616,7 +742,7 @@ def create_app(demo: Demo) -> FastAPI:
         if not isinstance(demo,RuntimeDemo):
             return Response(status_code=404)
         return {'provenance':getattr(demo,'provenance',{}),'start_s':getattr(demo,'session_start_s',None),
-                'end_s':getattr(demo,'session_end_s',None),'runtime_session_id':demo.pipeline.session_id,
+                'end_s':getattr(demo,'session_end_s',None),'cameras':getattr(demo,'cameras',1),'runtime_session_id':demo.pipeline.session_id,
                 'unfinished_annotation':getattr(demo,'open_annotation',None) is not None,
                 'annotation_clock':'observer click arrival on server; human reaction delay not measured',
                 'scope':'numerical metadata only; no sensor capture timestamp or medical diagnosis'}

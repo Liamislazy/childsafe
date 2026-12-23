@@ -28,7 +28,8 @@ from childsafe.config import MOBILENET_CHECKPOINT, load_config
 from childsafe.pipeline import FramePipeline
 from childsafe.runtime.pairing import PairBuffer
 from childsafe.runtime.source import VideoSource
-from childsafe.vision.stereo import MouthCheck, StereoCalibration, hand_region, mouth_object_distance
+from childsafe.vision.stereo import MouthCheck, StereoCalibration, mouth_object_distance
+from childsafe.vision.two_view import check_pair, main_person, point
 
 FIELDS = ['t', 'clock', 'trial', 'attempt', 'hidden_b', 'gap_ms', 'near1', 'level1', 'reason1', 'mode', 'anchor_age_s',
           'verdict_both', 'reason_both', 'hull_both_mm', 'veto_both', 'verdict_anchor', 'reason_anchor', 'hull_anchor_mm',
@@ -41,53 +42,6 @@ NO_B = dict(verdict='unknown', reason='no camera 2 frame in time', hull_mm=math.
 def about_near_object(reason):
     """Is this alert about an object near the mouth (and not about something held, or no object at all)?"""
     return any(k in (reason or '') for k in ('near mouth', 'object at mouth', 'at the mouth')) and 'held in hand' not in reason
-
-
-def main_person(out, need_mouth=True):
-    """Feature row of the person with the biggest face (the probe expects one person)."""
-    rows = [r for r in out['feature_rows'] if r.get('tracked', True) and (r.get('mouth_visible') or not need_mouth)]
-    if not rows:
-        return None
-    return max(rows, key=lambda r: r.get('face_width', 0) or 0)   # nearest face = largest
-
-
-def point(row, prefix):
-    if row is None:
-        return (math.nan, math.nan)
-    return (float(row.get(prefix + '_x', math.nan)), float(row.get(prefix + '_y', math.nan)))
-
-
-def occlusion_region(row, hands, size):
-    region = hand_region(hands, size)
-    # The face ROI comes from face landmarks in original image coordinates. It can be
-    # present even when the mouth is rejected because the head is turned.
-    if row and row.get('face_ok'):
-        bounds = [row.get(f'quality_roi_{key}', math.nan) for key in ('x0', 'y0', 'x1', 'y1')]
-        if all(math.isfinite(value) for value in bounds):
-            x0, y0, x1, y1 = map(int, bounds)
-            x0, y0 = max(0, x0), max(0, y0)
-            x1, y1 = min(size[0], x1), min(size[1], y1)
-            if x0 < x1 and y0 < y1:
-                region[y0:y1, x0:x1] = True
-    return region
-
-
-def check_pair(checker, t, person, rows, seen, gap, mouth2):
-    """Prepare the same conservative evidence for both stereo verdicts."""
-    labels = [(row or {}).get('object_label') or '' for row in rows]
-    single_object_per_view = all(
-        row and row.get('scene_objects') == 1 and row.get('assigned_objects') == 1
-        and not row.get('association_ambiguous')
-        for row in rows
-    )
-    return checker.update(
-        t, person, point(rows[0], 'mouth'), mouth2, seen[0][0], seen[1][0], gap,
-        hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1),
-        hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2),
-        score_ok=all(row and row.get('mask_reliable') and row.get('frame_valid', True) for row in rows),
-        same_name=bool(labels[0]) and labels[0] == labels[1],
-        single_object_per_view=single_object_per_view,
-    )
 
 
 def alert_of(out, row):
