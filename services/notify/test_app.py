@@ -27,7 +27,7 @@ def test_phone_subscribes_with_code_and_laptop_alert_is_pushed(service):
     module, client, sent = service
     assert client.post('/api/subscribe', json={'code': 'wrong', 'subscription': SUB}).status_code == 401
     assert client.post('/api/subscribe', json={'code': 'abc123', 'subscription': {'endpoint': 'http://x'}}).status_code == 422
-    assert client.post('/api/subscribe', json={'code': 'abc123', 'subscription': SUB}).json() == {'subscribers': 1}
+    assert client.post('/api/subscribe', json={'code': 'abc123', 'subscription': SUB}).json()['subscribers'] == 1
     alert = {'level': 2, 'title': 'ChildSafe: NGUY HIỂM', 'body': 'Đang cầm dao'}
     assert client.post('/api/alert', json=alert).status_code == 401
     assert client.post('/api/alert', json=alert, headers={'Authorization': 'Bearer nope'}).status_code == 401
@@ -58,12 +58,12 @@ def test_gone_subscription_is_dropped_and_laptop_can_restore(service, monkeypatc
 def test_laptop_reads_pairing_code_for_its_qr(service):
     _, client, _ = service
     assert client.get('/api/pairing').status_code == 401
-    assert client.get('/api/pairing', headers=AUTH).json() == {'code': 'abc123'}
+    assert client.get('/api/pairing', headers=AUTH).json() == {'code': 'abc123', 'step': ''}
 
 
 def test_page_and_service_worker_are_served(service):
     _, client, _ = service
-    assert 'Bật thông báo' in client.get('/').text
+    assert 'Bật báo động' in client.get('/').text
     assert "addEventListener('push'" in client.get('/sw.js').text
     assert client.get('/api/health').json() == {'ok': True, 'subscribers': 0}
 
@@ -146,3 +146,27 @@ def test_answering_a_reminder_also_answers_the_first_alert(service):
     ids = [client.post('/api/alert', json={'level': 2, 'title': 't', 'body': 'b'}, headers=AUTH).json()['id'] for _ in range(2)]
     client.post('/api/ack', json={'id': ids[1]})
     assert all(client.get('/api/alert/' + i, headers=AUTH).json()['acked_after_s'] is not None for i in ids)
+
+
+def test_laptop_follows_the_pairing_until_the_test_notification_arrived(service):
+    _, client, sent = service
+    step = lambda: client.get('/api/pairing', headers=AUTH).json()['step']
+    tell = lambda name, code='abc123': client.post('/api/pairing/step', json={'code': code, 'step': name}).status_code
+    assert (tell('opened', 'wrong'), tell('done'), step()) == (401, 422, '')      # a phone cannot claim it is done
+    assert tell('asking') == 200 and step() == 'asking'
+    other = dict(SUB, endpoint='https://push.example/other')
+    client.post('/api/subscribe', json={'code': 'abc123', 'subscription': other})
+    assert not sent                                    # an ordinary visit sends nothing
+    assert client.post('/api/subscribe', json={'code': 'abc123', 'subscription': SUB, 'welcome': True}).json()['sent'] == 1
+    assert [kw['subscription_info'] for kw in sent] == [SUB]        # only the phone being paired buzzes
+    assert step() == 'asking'                          # accepted by the push service is not yet "it works"
+    client.post('/api/seen', json={'id': payloads(sent)[0]['id']})
+    assert step() == 'done'
+    assert client.get('/api/events', params={'code': 'abc123'}).json()['events'] == []
+
+
+def test_a_phone_that_dropped_out_while_trying_is_not_waited_for(service):
+    module, client, _ = service
+    client.post('/api/pairing/step', json={'code': 'abc123', 'step': 'trying'})
+    module.pair['t'] -= 31
+    assert client.get('/api/pairing', headers=AUTH).json()['step'] == ''

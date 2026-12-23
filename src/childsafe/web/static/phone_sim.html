@@ -38,13 +38,13 @@ select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid va
 .card .acts{margin-top:8px}.card .acts button{border:0;background:none;font:600 14px Roboto,"Segoe UI",sans-serif;color:#0b57d0;padding:8px 10px 8px 0;cursor:pointer}
 .card .close{border:0;background:none;color:#5b5e66;font-size:18px;line-height:1;cursor:pointer;padding:4px}
 .home{padding:10px 0 14px;display:flex;gap:10px;justify-content:center}
-.home button{border:0;border-radius:18px;padding:10px 16px;font:600 14px Roboto,"Segoe UI",sans-serif;background:rgba(255,255,255,.18);color:#fff;cursor:pointer}
+.home{flex-wrap:wrap}.home button{border:0;border-radius:18px;padding:10px 16px;font:600 14px Roboto,"Segoe UI",sans-serif;background:rgba(255,255,255,.18);color:#fff;cursor:pointer}
 #app{position:absolute;inset:36px 0 44px;background:#fff}#app iframe{width:100%;height:100%;border:0}.screen.inApp .home{visibility:hidden}
 #back{position:absolute;bottom:4px;left:50%;transform:translateX(-50%);border:0;background:rgba(255,255,255,.18);color:#fff;border-radius:16px;padding:8px 18px;font:600 13px Roboto,"Segoe UI",sans-serif;cursor:pointer}
 #banner{position:absolute;left:10px;right:10px;top:40px;z-index:3;box-shadow:0 6px 24px rgba(0,0,0,.35);border-radius:20px}
-#ask{position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:24px}
-#ask div{background:#f3f4f6;color:#1b1c1f;border-radius:24px;padding:20px}#ask p{margin:0 0 14px}
-#ask button{display:block;width:100%;margin-top:6px;border:0;border-radius:18px;padding:11px;font:600 14px Roboto,"Segoe UI",sans-serif;background:#d3e3fd;color:#041e49;cursor:pointer}
+.cover{position:absolute;inset:0;z-index:4;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;padding:24px}
+.cover>div{background:#f3f4f6;color:#1b1c1f;border-radius:24px;padding:20px}.cover p{margin:0 0 14px}
+.cover button{display:block;width:100%;margin-top:6px;border:0;border-radius:18px;padding:11px;font:600 14px Roboto,"Segoe UI",sans-serif;background:#d3e3fd;color:#041e49;cursor:pointer}
 </style>
 </head>
 <body>
@@ -53,11 +53,13 @@ select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid va
   <div class="bar"><span id="barClock"></span><span id="barNet"></span></div>
   <div class="lock"><div class="clock"><b id="clock"></b><span id="date"></span></div>
     <div id="notes" aria-live="polite"></div>
-    <div class="home"><button id="scan">Quét mã QR</button><button id="openApp">Mở ChildSafe</button></div></div>
+    <div class="home"><button id="scan">Quét mã QR</button><button id="zalo">Bấm link Zalo</button><button id="openApp">Mở ChildSafe</button></div></div>
   <div id="app" hidden><iframe id="frame" title="Trang ChildSafe trên điện thoại"></iframe></div>
   <button id="back" hidden>Về màn hình khóa</button>
   <div id="banner" hidden></div>
-  <div id="ask" hidden><div role="dialog" aria-label="Quyền thông báo"><p><b>Chrome</b><br>Trang này muốn gửi thông báo cho bạn.</p>
+  <div id="replaced" class="cover" hidden><div><p><b>Điện thoại này đang mở ở một tab khác.</b><br>Đóng tab này, hoặc dùng tiếp ở đây.</p>
+    <button onclick="location.reload()">Dùng ở đây</button></div></div>
+  <div id="ask" class="cover" hidden><div role="dialog" aria-label="Quyền thông báo"><p><b>Chrome</b><br>Trang này muốn gửi thông báo cho bạn.</p>
     <button id="allow">Cho phép</button><button id="block">Chặn</button></div></div>
 </div></div>
 <div>
@@ -76,7 +78,7 @@ select{font:inherit;background:var(--panel);color:var(--ink);border:1px solid va
   <h2>Tình trạng điện thoại</h2>
   <div class="row"><label><input type="checkbox" id="online" checked> Có mạng</label>
     <label>Mạng chậm <select id="delay"><option value="0">0 giây</option><option value="3">3 giây</option><option value="15">15 giây</option></select></label>
-    <button class="tool" id="forget">Gỡ ghép đôi</button></div>
+    <button class="tool" id="unblock">Bỏ chặn trong Cài đặt</button><button class="tool" id="forget">Gỡ ghép đôi</button></div>
   <h2>Nhật ký</h2>
   <ul id="log"></ul>
 </div>
@@ -121,7 +123,7 @@ const registration = {
     },
   },
 };
-const subscription = json => ({endpoint: json.endpoint, toJSON: () => json});
+const subscription = json => ({endpoint: json.endpoint, toJSON: () => json, unsubscribe: async () => { state.subscription = null; return true; }});
 
 async function register() {
   if (!worker) worker = (async () => {
@@ -141,6 +143,7 @@ async function dispatch(type, event) {
 }
 
 window.simPhone = {
+  inApp: false,       // opened inside Zalo: a browser without push
   permission: 'default',
   askPermission() {
     if (this.permission !== 'default') return Promise.resolve(this.permission);
@@ -156,7 +159,13 @@ window.simPhone = {
     Object.assign(container, {register, getRegistration: register, ready: Promise.resolve(registration)});
     Object.defineProperty(win, 'Notification', {configurable: true, value: {get permission() { return phone.permission; }, requestPermission: () => phone.askPermission()}});
     Object.defineProperty(win.navigator, 'serviceWorker', {configurable: true, value: container});
-    if (!('PushManager' in win)) win.PushManager = function () {};
+    if (this.inApp) delete win.PushManager;
+    else if (!('PushManager' in win)) win.PushManager = function () {};
+    // Android opens these links in Chrome; here the phone does it.
+    win.document.addEventListener('click', e => {
+      if (!e.target.closest?.('a[href^="intent:"]')) return;
+      e.preventDefault(); this.inApp = false; log('Mở lại bằng Chrome.'); openApp('#code=' + state.code);
+    });
     win.fetch = phoneFetch;
     win.document.documentElement.style.scrollbarWidth = 'none';      // phones draw no scroll bar
     page = container;
@@ -197,7 +206,8 @@ function openApp(hash = '') {
   appOpen = true; $('app').hidden = $('back').hidden = false; $('app').parentElement.classList.add('inApp');
 }
 $('openApp').onclick = () => openApp();
-$('scan').onclick = () => { log('Quét mã QR trên laptop.'); openApp('#code=' + state.code); };
+$('scan').onclick = () => { log('Quét mã QR trên laptop.'); simPhone.inApp = false; openApp('#code=' + state.code); };
+$('zalo').onclick = () => { log('Bấm link trong Zalo.'); simPhone.inApp = true; openApp('#code=' + state.code); };
 $('back').onclick = () => { appOpen = false; $('app').parentElement.classList.remove('inApp'); $('app').hidden = $('back').hidden = $('banner').hidden = true; };
 function tick() {
   const now = new Date(), time = now.toLocaleTimeString('vi-VN', {hour: '2-digit', minute: '2-digit'});
@@ -213,11 +223,13 @@ async function network() {
 }
 $('online').onchange = () => { log($('online').checked ? 'Có mạng trở lại.' : 'Mất mạng.'); network(); };
 $('delay').onchange = network;
+$('unblock').onclick = () => { simPhone.permission = 'granted'; log('Bật lại quyền thông báo trong Cài đặt.'); };
 $('forget').onclick = async () => {
   await post(`/sim/phone/${number}/unsubscribe`); state.subscription = null; worker = null; page = null;
   for (const type in handlers) delete handlers[type];
   simPhone.permission = 'default'; shown.clear(); draw(); $('back').click(); $('frame').removeAttribute('src');
   try { localStorage.removeItem('childsafe-code'); } catch {}
+  $('online').checked = true; $('delay').value = '0'; network();
   log('Đã gỡ ghép đôi. Điện thoại như mới.');
 };
 const said = {danger: 'Laptop gửi NGUY HIỂM.', caution: 'Laptop gửi CHÚ Ý.', on: 'Laptop bật camera.', off: 'Laptop tắt camera.', crash: 'Laptop sập, không báo trước.'};
@@ -239,6 +251,9 @@ document.querySelectorAll('[data-do]').forEach(b => { b.onclick = () => { log(sa
   const stream = new EventSource(`/sim/phone/${number}/stream`);
   let opened = false;
   stream.onopen = () => { if (opened) location.reload(); opened = true; };      // the program restarted
+  stream.addEventListener('replaced', () => {
+    stream.close(); $('replaced').hidden = false; log('Điện thoại này vừa được mở ở một tab khác.');
+  });
   stream.onmessage = async event => {
     const m = JSON.parse(event.data);
     if (m.expired) { log(`Một thông báo bị hủy vì điện thoại mất mạng quá lâu (${Math.round(m.held_s)} giây).`); return; }

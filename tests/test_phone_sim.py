@@ -2,9 +2,13 @@
 import json
 import shutil
 import subprocess
+import threading
+import time
 from pathlib import Path
 
 import pytest
+import requests
+import uvicorn
 
 pytest.importorskip('pywebpush')
 from fastapi.testclient import TestClient  # noqa: E402
@@ -114,3 +118,29 @@ def test_service_worker_reports_seen_answers_and_never_loses_an_answer_silently(
     assert steps[11:13] == [['close'], ['open', '/']]
     lost, test = steps[13], steps[14]
     assert lost[2:6] == ['childsafe-watch', True, False, 0] and test[3] is True          # both buzz; neither asks for an answer
+
+
+def test_two_tabs_of_one_phone_do_not_steal_each_others_messages(sim):
+    """Over real HTTP: a forgotten tab used to take about half of the notifications."""
+    client, _, pair, alert = sim
+    server = uvicorn.Server(uvicorn.Config(client.app, host='127.0.0.1', port=0, log_level='error'))
+    thread = threading.Thread(target=server.run, daemon=True)
+    thread.start()
+    while not server.started:
+        time.sleep(.02)
+    url = f'http://127.0.0.1:{server.servers[0].sockets[0].getsockname()[1]}/sim/phone/1/stream'
+    try:
+        pair()
+        with requests.get(url, stream=True, timeout=5) as old, requests.get(url, stream=True, timeout=5) as new:
+            time.sleep(.3)
+            ids = [alert()['id'] for _ in range(4) if not time.sleep(.12)]
+            lines, got = new.iter_lines(), []
+            while len(got) < 4:
+                line = next(lines)
+                if line.startswith(b'data: '):
+                    got.append(json.loads(line[6:])['payload']['id'])
+            assert got == ids
+            assert b'event: replaced' in list(old.iter_lines())       # told to step aside, then closed
+    finally:
+        server.should_exit = True
+        thread.join(5)

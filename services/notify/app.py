@@ -43,6 +43,10 @@ subscriptions: dict[str, dict] = {}   # push endpoint -> subscription
 events: deque = deque(maxlen=20)
 # state: 'off' (camera off), 'on' (watching) or 'lost' (was watching, then went silent)
 watch = dict(state='off', t=0., subject='')
+# Where the phone being paired stands, so the laptop can say what to press next.
+STEPS = ('opened', 'asking', 'blocked', 'unsupported', 'trying', 'failed')      # 'done' is set here, when the test arrived
+pair = dict(step='', t=0.)
+welcomes: deque = deque(maxlen=20)    # ids of test notifications sent while pairing
 
 
 @asynccontextmanager
@@ -66,6 +70,12 @@ app = FastAPI(title='ChildSafe phone alerts', lifespan=_lifespan)
 class Subscribe(BaseModel):
     code: str
     subscription: dict
+    welcome: bool = False      # send this phone a test notification
+
+
+class Step(BaseModel):
+    code: str
+    step: str
 
 
 class Code(BaseModel):
@@ -122,10 +132,10 @@ def _find(event_id: str) -> dict:
     raise HTTPException(404, 'unknown alert')
 
 
-def push(payload: dict, subject: str) -> int:
-    """Send to every subscription; drop the ones the push service says are gone."""
+def push(payload: dict, subject: str, only: dict | None = None) -> int:
+    """Send to every subscription, or to one; drop the ones the push service says are gone."""
     with lock:
-        targets = list(subscriptions.values())
+        targets = [only] if only else list(subscriptions.values())
     sent, gone = 0, []
     for sub in targets:
         try:
@@ -185,13 +195,32 @@ def vapid():
 
 
 @app.post('/api/subscribe')
-def subscribe(body: Subscribe):
+def subscribe(body: Subscribe, request: Request):
     _phone(body.code)
     if not _valid(body.subscription):
         raise HTTPException(422, 'invalid subscription')
     with lock:
         subscriptions[body.subscription['endpoint']] = body.subscription
-        return {'subscribers': len(subscriptions)}
+        count = len(subscriptions)
+    sent = None
+    if body.welcome:
+        welcome = secrets.token_urlsafe(12)
+        with lock:
+            welcomes.append(welcome)
+        sent = push({'id': welcome, 'level': 0, 'kind': 'welcome', 'title': 'ChildSafe: đã liên kết xong',
+                     'body': 'Khi bé gặp nguy hiểm, điện thoại sẽ rung và báo như thế này.', 't': time.time()},
+                    _subject(request), only=body.subscription)
+    return {'subscribers': count, 'sent': sent}
+
+
+@app.post('/api/pairing/step')
+def pairing_step(body: Step):
+    _phone(body.code)
+    if body.step not in STEPS:
+        raise HTTPException(422, 'unknown step')
+    with lock:
+        pair.update(step=body.step, t=time.time())
+    return {'ok': True}
 
 
 @app.post('/api/test')
@@ -213,6 +242,9 @@ def recent(code: str):
 def seen(body: EventId):
     """The phone's service worker calls this after it showed the notification."""
     with lock:
+        if body.id in welcomes:
+            pair.update(step='done', t=time.time())
+            return {'ok': True}
         event = _find(body.id)
         if event['seen_after_s'] is None:
             event['seen_after_s'] = round(time.time() - event['t'], 2)
@@ -279,7 +311,10 @@ def heartbeat(body: Heartbeat, request: Request, authorization: str | None = Hea
 def pairing(authorization: str | None = Header(None)):
     """The laptop shows MONITOR_CODE as a QR code, so phones never type it."""
     _laptop(authorization)
-    return {'code': os.environ.get('MONITOR_CODE', '')}
+    with lock:
+        # A phone that dropped out while trying reports nothing more: do not wait for it for minutes.
+        fresh = time.time() - pair['t'] < (30 if pair['step'] == 'trying' else 180)
+        return {'code': os.environ.get('MONITOR_CODE', ''), 'step': pair['step'] if fresh else ''}
 
 
 @app.get('/api/subscriptions')

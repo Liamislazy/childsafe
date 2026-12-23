@@ -40,6 +40,15 @@ li.event b{font-family:var(--sign);letter-spacing:.03em;text-transform:uppercase
 .now b{display:block;font:700 34px/1 var(--sign);letter-spacing:.02em;text-transform:uppercase}
 .now p{margin:8px 0 0}.now button{background:#fff;color:#1e1f1c;border-color:#1e1f1c}
 [hidden]{display:none!important}
+/* Linking: one thing to do per screen, for someone who has never done this before. */
+#pair{font-size:21px;line-height:1.45}
+#pair h2{font:700 40px/1.08 var(--sign);letter-spacing:0;text-transform:none;color:var(--ink);border:0;margin:12px 0 16px;padding:0}
+#pair p{margin:0 0 16px}#pair ol{list-style:decimal;padding-left:30px;margin:0 0 18px}#pair li{border:0;padding:6px 0 6px 4px}
+.huge{display:flex;align-items:center;justify-content:center;width:100%;min-height:112px;margin:8px 0 20px;padding:14px;text-align:center;
+  font:700 34px/1.1 var(--sign);letter-spacing:.02em;text-transform:uppercase;text-decoration:none;color:#fff;background:var(--safe);border:0;border-radius:12px}
+.key{display:inline-block;padding:2px 12px;border-radius:18px;background:#0b57d0;color:#fff;font-weight:600;white-space:nowrap}
+.tick{width:104px;height:104px;border-radius:50%;background:var(--safe);color:#fff;font-size:64px;line-height:104px;text-align:center;margin:10px 0}
+#pair .note{font-size:15px}#pair details{margin-top:12px}#pair summary{font-size:16px}
 li small{display:block;color:var(--muted);font-size:14px}
 details{margin-top:24px;border-top:1px solid var(--rule);padding-top:10px}summary{cursor:pointer;font-weight:600}
 details p{color:var(--muted);font-size:14px;margin:8px 0 0}
@@ -48,17 +57,46 @@ details p{color:var(--muted);font-size:14px;margin:8px 0 0}
 <body>
 <main>
 <h1>ChildSafe</h1>
+<section id="pair" aria-live="polite" hidden>
+<div data-screen="start">
+ <h2>Nhận báo động khi bé gặp nguy hiểm</h2>
+ <button id="enable" class="huge">Bật báo động</button>
+ <p>Máy sẽ hỏi lại. Bấm <span class="key">Cho phép</span></p>
+ <p class="note">Chỉ nhận chữ, không nhận hình. Đây là bản thử nghiệm, không thay người trông trẻ.</p>
+ <details><summary>Điều khoản</summary><p>Bật báo động là bạn đồng ý nhận cảnh báo dạng chữ qua dịch vụ này và dịch vụ thông báo của trình duyệt. ChildSafe là nguyên mẫu nghiên cứu, không thay thế người lớn trông trẻ; có thể bỏ sót hoặc báo nhầm. Ngừng nhận: tắt quyền thông báo của trang này trong Chrome. Điều khoản đầy đủ xem trên máy tính chạy camera (mục “Điều khoản sử dụng”).</p></details>
+</div>
+<div data-screen="asking"><h2>Bấm chữ này trên màn hình:</h2><p><span class="key" style="font-size:34px;padding:8px 26px;border-radius:32px">Cho phép</span></p></div>
+<div data-screen="trying"><h2>Đang thử…</h2><p>Điện thoại sắp rung. Chờ một chút.</p></div>
+<div data-screen="done">
+ <div class="tick" aria-hidden="true">✓</div>
+ <h2>Xong rồi!</h2>
+ <p>Khi bé gặp nguy hiểm, điện thoại này sẽ rung và hiện chữ.</p>
+ <p>Giờ tắt màn hình cũng được. Lần sau không phải làm lại.</p>
+ <button id="finish" class="huge">Đã hiểu</button>
+</div>
+<div data-screen="blocked">
+ <h2>Điện thoại đang chặn thông báo</h2>
+ <ol><li>Bấm biểu tượng nhỏ bên trái địa chỉ trang, ở trên cùng.</li><li>Bấm <b>Quyền</b>.</li><li>Bật <b>Thông báo</b>.</li></ol>
+ <p>Bật xong, trang này tự chạy tiếp.</p>
+</div>
+<div data-screen="wrong">
+ <h2>Cần mở bằng Chrome</h2>
+ <a id="chrome" class="huge">Mở bằng Chrome</a>
+ <p>Nếu bấm không được: bấm dấu <b>⋮</b> hoặc <b>…</b> ở góc trên, rồi chọn <b>Mở bằng trình duyệt</b>.</p>
+</div>
+<div data-screen="iphone"><h2>iPhone chưa dùng được</h2><p>Hãy dùng một điện thoại Android, ví dụ Samsung, Oppo, Xiaomi.</p></div>
+<div data-screen="scan">
+ <h2>Quét mã trên máy tính</h2>
+ <p>Mở <b>máy ảnh</b> của điện thoại, đưa vào mã vuông trên máy tính, rồi bấm vào dòng chữ hiện ra.</p>
+ <details><summary>Nhập mã bằng tay</summary>
+ <label for="code">Mã ghép đôi</label><input id="code" autocomplete="off" autocapitalize="off" inputmode="text"><button id="typed">Tiếp tục</button></details>
+</div>
+<div data-screen="failed"><h2>Chưa được</h2><p id="why"></p><button id="again" class="huge">Thử lại</button></div>
+</section>
+<div id="main" hidden>
 <p id="watch" class="watch" role="status" hidden></p>
 <section id="now" class="now" role="alert" hidden><b></b><p></p><button id="ack">Tôi đang tới</button></section>
 <p id="status" class="status" role="status"></p>
-<section id="pair">
-<p class="lede">Điện thoại này rung khi máy tính đang trông bé thấy CHÚ Ý hoặc NGUY HIỂM. Chỉ nhận chữ, không nhận hình ảnh.</p>
-<label for="code">Mã ghép đôi</label>
-<input id="code" autocomplete="off" inputmode="text" aria-describedby="codeHelp">
-<p id="codeHelp" class="note">Quét mã QR trên máy tính thì mã tự điền.</p>
-<button id="enable">Bật thông báo trên điện thoại này</button>
-<p class="note">Bật thông báo là bạn đồng ý nhận cảnh báo dạng chữ qua dịch vụ này và dịch vụ thông báo của trình duyệt. ChildSafe là nguyên mẫu nghiên cứu, không thay thế người lớn trông trẻ; có thể bỏ sót hoặc báo nhầm. Ngừng nhận: tắt quyền thông báo của trang này trong Chrome. Điều khoản đầy đủ xem trên máy tính chạy camera (mục “Điều khoản sử dụng”).</p>
-</section>
 <h2>Cảnh báo gần đây</h2>
 <ol id="events"><li class="note">Chưa có.</li></ol>
 <button id="test" class="secondary">Gửi thông báo thử</button>
@@ -67,6 +105,7 @@ details p{color:var(--muted);font-size:14px;margin:8px 0 0}
  <p>Mở bằng Chrome trên Android và cho phép thông báo. Rung và chuông do Android quyết định: Cài đặt → Ứng dụng → Chrome → Thông báo → mục trang này, bật âm thanh, rung và hiện nổi.</p>
  <p>Chế độ tiết kiệm pin có thể làm thông báo đến chậm. Máy chủ miễn phí có thể mất khoảng một phút để thức dậy ở lần mở đầu tiên.</p>
 </details>
+</div>
 </main>
 <script>
 'use strict';
@@ -76,24 +115,64 @@ try{$('code').value=localStorage.getItem('childsafe-code')||'';}catch{}
 // The laptop's QR code carries the pairing code after '#', which browsers never send to the server.
 const fromQr=new URLSearchParams(location.hash.slice(1)).get('code');
 if(fromQr){$('code').value=fromQr;try{localStorage.setItem('childsafe-code',fromQr);}catch{}
-  history.replaceState(null,'',location.pathname);say('Đã nhận mã từ máy tính. Bấm “Bật thông báo trên điện thoại này”.',true);}
+  history.replaceState(null,'',location.pathname);}
 const b64=s=>{const p='='.repeat((4-s.length%4)%4),r=atob((s+p).replace(/-/g,'+').replace(/_/g,'/'));return Uint8Array.from(r,c=>c.charCodeAt(0));};
 async function post(path,body){const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   const out=await r.json().catch(()=>({}));if(!r.ok)throw Error(out.detail||('Lỗi '+r.status));return out;}
-async function enable(silent){
-  const code=$('code').value.trim();if(!code){if(!silent)say('Nhập mã ghép đôi trước.');return;}
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)){say('Trình duyệt này không hỗ trợ thông báo đẩy. Dùng Chrome trên Android.');return;}
-  try{
-    if(Notification.permission!=='granted'){if(silent)return;if(await Notification.requestPermission()!=='granted'){say('Chưa cho phép thông báo.');return;}}
-    const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
-    let sub=await reg.pushManager.getSubscription();
-    if(!sub){const {public_key}=await (await fetch('/api/vapid')).json();
-      sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(public_key)});}
-    const out=await post('/api/subscribe',{code,subscription:sub.toJSON()});
-    try{localStorage.setItem('childsafe-code',code);}catch{}
-    $('pair').hidden=true;say(silent?'':`Đã bật. ${out.subscribers} điện thoại đang nhận cảnh báo.`,true);loadEvents();
-  }catch(e){say('Không bật được: '+e.message);}
+// ---- linking this phone ------------------------------------------------------------------------
+const code=()=>$('code').value.trim();
+const iphone=/iPhone|iPad|iPod/.test(navigator.userAgent);
+const canPush='serviceWorker' in navigator&&'PushManager' in window&&'Notification' in window;
+let view='',welcomed=null;
+function go(name){
+  view=name;$('main').hidden=!!name;$('pair').hidden=!name;
+  for(const el of document.querySelectorAll('[data-screen]'))el.hidden=el.dataset.screen!==name;
+  // The laptop shows the same step, so whoever helps can read out what to press.
+  const step={start:'opened',asking:'asking',blocked:'blocked',wrong:'unsupported',iphone:'unsupported',trying:'trying',failed:'failed'}[name];
+  if(step&&code())post('/api/pairing/step',{code:code(),step}).catch(()=>{});
 }
+function fail(error){$('why').textContent=error.message==='Failed to fetch'?'Không có mạng. Kiểm tra Wi-Fi hoặc 4G rồi bấm Thử lại.':error.message;go('failed');}
+async function subscription(fresh){
+  const reg=await navigator.serviceWorker.register('/sw.js');await navigator.serviceWorker.ready;
+  let sub=await reg.pushManager.getSubscription();
+  if(sub&&fresh){await sub.unsubscribe();sub=null;}
+  if(!sub){const {public_key}=await (await fetch('/api/vapid')).json();
+    sub=await reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:b64(public_key)});}
+  return sub.toJSON();
+}
+// Linked means a test notification really came up on this phone, not only that the server accepted it.
+async function link(){
+  go('trying');
+  try{
+    const arrived=new Promise((yes,no)=>{welcomed=yes;setTimeout(()=>no(Error('Chưa thấy thông báo thử hiện lên. Kiểm tra mạng rồi bấm Thử lại.')),20000);});
+    arrived.catch(()=>{});
+    const send=async fresh=>(await post('/api/subscribe',{code:code(),subscription:await subscription(fresh),welcome:true})).sent;
+    if(!await send(false)&&!await send(true))throw Error('Dịch vụ thông báo của Google từ chối. Bấm Thử lại sau một phút.');   // an old subscription: make a new one
+    try{localStorage.setItem('childsafe-code',code());}catch{}
+    await arrived;go('done');
+  }catch(e){fail(e);}
+}
+async function ask(){
+  if(Notification.permission==='default'){go('asking');await Notification.requestPermission();}
+  if(Notification.permission==='granted')return link();
+  if(Notification.permission==='denied')return go('blocked');
+  go('start');          // closed the question without choosing: the big button is there again
+}
+async function begin(){
+  if(!code())return go('scan');
+  if(!canPush){
+    $('chrome').href=`intent://${location.host}/#code=${encodeURIComponent(code())}#Intent;scheme=${location.protocol.slice(0,-1)};package=com.android.chrome;end`;
+    return go(iphone?'iphone':'wrong');
+  }
+  if(Notification.permission==='denied')return go('blocked');
+  if(Notification.permission==='default')return go('start');
+  if(fromQr)return link();
+  // Linked before. Register again on every visit: the free server forgets phones when it sleeps.
+  go('');loadEvents();
+  try{await post('/api/subscribe',{code:code(),subscription:await subscription(false)});loadEvents();}
+  catch(e){if(e.message==='Sai mã ghép đôi.')go('scan');else say('Chưa nối lại được: '+e.message);}
+}
+setInterval(()=>{if(view==='blocked'&&canPush&&Notification.permission==='granted')link();},1000);
 const clock=t=>new Date(t*1000).toLocaleTimeString('vi-VN',{hour:'2-digit',minute:'2-digit'});
 const seconds=v=>v.toFixed(v<10?1:0).replace('.',',')+' giây';
 let current=null;
@@ -128,11 +207,10 @@ $('ack').onclick=async()=>{const e=current;if(!e)return;
     for(const n of await reg?.getNotifications()||[])if(n.data?.id===e.id)n.close();
     loadEvents();
   }catch(error){say('Chưa gửi được câu trả lời, hãy bấm lại: '+error.message);}};
-navigator.serviceWorker?.addEventListener('message',m=>{if(m.data==='refresh')loadEvents();});
-document.addEventListener('visibilitychange',()=>{if(!document.hidden)loadEvents();});
-$('enable').onclick=()=>enable(false);
+navigator.serviceWorker?.addEventListener('message',m=>{if(m.data==='welcome')welcomed?.();else if(!view)loadEvents();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!view)loadEvents();});
+$('enable').onclick=ask;$('again').onclick=ask;$('typed').onclick=begin;$('finish').onclick=()=>{go('');loadEvents();};
 $('test').onclick=async()=>{try{const out=await post('/api/test',{code:$('code').value.trim()});say(`Đã gửi thử tới ${out.sent} điện thoại.`,true);}catch(e){say('Không gửi được: '+e.message);}};
-// Re-register on every visit: the free server forgets subscriptions when it sleeps.
-enable(true);setInterval(loadEvents,15000);
+begin();setInterval(()=>{if(!view)loadEvents();},15000);
 </script>
 </body></html>
