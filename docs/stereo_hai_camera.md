@@ -1,6 +1,6 @@
 # Hai camera: đo khoảng cách miệng–vật bằng cm
 
-Cập nhật 22/12/2026. Code trong tài liệu này do AI viết, nên phải khai báo trong nhật ký và phần khai báo AI. Nhóm cần tự đọc, chạy và giải thích được từng bước dưới đây trước khi đưa vào báo cáo.
+Cập nhật 23/12/2026. Code trong tài liệu này do AI viết, nên phải khai báo trong nhật ký và phần khai báo AI. Nhóm cần tự đọc, chạy và giải thích được từng bước dưới đây trước khi đưa vào báo cáo.
 
 ## Vì sao cần camera thứ hai
 
@@ -27,6 +27,42 @@ Camera thứ hai đặt ở góc khác sẽ thấy vật lệch sang một bên 
    - `MouthCheck` chạy hai phiên bản song song trên cùng khung: `both` chỉ quyết khi cả hai thấy miệng, `anchor` thêm trường hợp B mất miệng.
 6. **Ghép khung theo thời gian** (`runtime/pairing.py`). Mỗi camera có luồng đọc riêng. Mỗi khung A lấy khung B gần nhất đã đến, mỗi khung B dùng một lần. Giờ ghi được là giờ **nhận** khung, không phải giờ chụp, nên phải đo độ trễ cố định giữa hai camera bằng một nguồn sáng nhấp nháy không đều.
 7. **Đo tải và đồng bộ** (`scripts/measure_two_cameras.py`), rồi **thử trực tiếp** (`scripts/stereo_probe.py --offset-ms ...`). Chỉ ghi số liệu, không ghi ảnh.
+
+## Chạy hai camera trên trang demo
+
+1. Cắm webcam USB, mở demo như bình thường (`scripts/start_web_demo.ps1`), vào `localhost:8000`.
+2. Chọn **Camera** là camera thứ nhất và **Camera thứ hai** là camera còn lại. Để "Không dùng" thì demo chạy y như bản một camera.
+3. Bấm **Bật camera**. Hai hình hiện cạnh nhau, mỗi hình có khung nhận diện riêng.
+
+Cách ra cảnh báo:
+
+- **Một camera thấy nguy hiểm là báo.** Mức cao hơn thắng, kể cả thông báo gửi về điện thoại. Không cần hiệu chuẩn.
+- **"Bình thường" cần có bằng chứng.** Phải có một camera đánh giá được ít nhất bằng số người mà camera kia nhìn thấy. Nếu không thì trang hiện "không kết luận".
+- **Khoảng cách miệng–vật bằng cm** chỉ hiện khi đã hiệu chuẩn (lấy file mới nhất trong `outputs/stereo/`). Camera 1 và camera 2 phải đúng thứ tự lúc hiệu chuẩn; chọn ngược thì trang báo không khớp. Số cm chỉ để xem, **không** làm tăng hay giảm cảnh báo.
+
+Khi có sự cố:
+
+- Camera thứ hai bị rút hoặc không gửi hình: trang tự chạy tiếp bằng camera 1 và ghi rõ lý do.
+- Máy không kịp (12 lượt liền bị trễ, hoặc hơn nửa số 30 lượt gần nhất): trang tự chuyển về một camera.
+
+Tốc độ đo ngày 23/12/2026 trên laptop demo (RTX 3050, CPU đang bị giữ ở khoảng 68% tốc độ). Tính từ lúc chụp hình tới lúc trang nhận kết quả, bằng Chrome với camera ảo phát ảnh người lớn, mỗi lần đo 9–12 giây:
+
+| Người trong mỗi hình | Một camera | Hai camera |
+|---|---|---|
+| 1 người | 222 và 253 ms | 343 và 522 ms |
+| 2 người | 298 và 315 ms | 487 và 484 ms |
+
+Mỗi ô là trung vị của hai lần đo. Hai lần khác nhau vì máy tự đổi từ YOLO lớn sang YOLO nhỏ khi quá trễ: lần nhanh ở hàng 1 người nhiều khả năng là lúc đã đổi. Với hai camera, 10% lượt chậm nhất từ 448 đến 720 ms.
+
+Hai camera chậm hơn khoảng 1,5 đến 2 lần. Hai phía chạy song song và dùng chung một bộ YOLO, một bộ phân loại.
+
+Vì chậm hơn nên phiên hai camera có giới hạn riêng: hình được phép cũ tới 0,6 giây (một camera: 0,25), hai lượt cách nhau tới 0,7 giây (một camera: 0,25), và luật "cầm dao trong tay" xét trong 1,4 giây (một camera: 0,6). Ba số này chọn theo tốc độ máy.
+
+**Lưu ý cho bản một camera:** khi CPU bị giữ ở 68%, có hai người trong hình thì một lượt mất khoảng 300 ms, vượt giới hạn 250 ms, nên gần như hình nào cũng bị bỏ (27/28 ở lần đo cuối) và trang hiện "chưa có kết quả mới". Với một người, 13/35 hình bị bỏ. Trước khi demo phải cắm sạc chính hãng và chọn chế độ quạt nhanh.
+
+**Chưa đo:** tỉ lệ bỏ sót và báo nhầm khi dùng hai camera. Vì camera nào báo cũng tính, báo nhầm có thể tăng. Không được viết trong báo cáo rằng hai camera chính xác hơn cho tới khi có số đo.
+
+Số liệu của hai camera nằm ở hai file riêng (nút "Tải số liệu phiên" và "Tải số liệu camera 2"), vì các chỉ số hiện có được định nghĩa cho một camera.
 
 ## Đã kiểm tra được gì
 
@@ -55,12 +91,12 @@ Hai script đo và thử trực tiếp đã chạy hết một lượt bằng �
 
 ## Giới hạn hiện tại
 
-- Mới có một webcam. Cần thêm webcam USB thứ hai để chạy.
+- Hai camera hiện có là camera sẵn trong laptop và một webcam USB. Chưa hiệu chuẩn lần nào.
 - Các mức `near_mm` 40, tốc độ tay 1 m/s, sai số miệng 15 mm, lệch viền 15 mm và lệch giờ 50 ms đều là giá trị khởi đầu, **chưa có nguồn và chưa chỉnh**. Tay nhanh hơn 1 m/s thì bảo đảm trên không còn đúng.
 - Bộ dò có thể bỏ sót vật thứ hai, khiến mỗi ảnh còn một vật cùng tên dù đã chọn nhầm. Bố trí thử hiện giới hạn một đạo cụ.
 - Khi mask mất đầu vật và vùng che cũng không được phát hiện, phép so đường viền có thể bỏ qua phần mất theo hướng đường nối hai camera.
 - `--head-mm` (mặc định 100) bỏ qua vật nằm sát đầu ở ảnh B. Trong mô phỏng, tắt nó (0) cũng không gây bác nhầm mà nhận được nhiều ca xa hơn, nhưng đầu thật không phải hình cầu. Chọn giá trị trên dev ngày 24/12.
-- Mỗi camera chạy pipeline riêng, nên tốc độ giảm khoảng một nửa so với một camera. Chưa đo.
+- Công cụ đo `stereo_probe.py` chạy mỗi camera một pipeline riêng, tốc độ chưa đo. Trang demo dùng chung mạng nhận diện, số đo ở mục trên.
 - Chỉ dùng được với một người trong khung hình. Probe chọn khuôn mặt lớn nhất ở mỗi ảnh.
 - Khoảng cách 3D **chưa được nối vào luật cảnh báo**. Nối vào thế nào, và ngưỡng bao nhiêu cm, là quyết định của nhóm dựa trên số đo dev.
 

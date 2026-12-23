@@ -40,6 +40,20 @@
   .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
   .stage video { transform: scaleX(-1); }
   .stage.file video { transform: none; }
+  .stages { display: grid; gap: 12px; }
+  .stages .camName, .stages .stage:last-child { display: none; }
+  .stages.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .stages.two .stage, .stages.two .stage:last-child { display: block; aspect-ratio: 16 / 9; }
+  .stages.two .camName { display: block; position: absolute; left: 8px; bottom: 8px; z-index: 1; padding: 3px 9px; border-radius: 2px;
+                         background: #1e1f1c; color: #f4f1ea; font: 700 15px/1.3 var(--sign); letter-spacing: .03em; }
+  main:has(.stages.two) { max-width: 1800px; }
+  main:has(.stages.two) .grid { grid-template-columns: minmax(0, 2.3fr) minmax(280px, 1fr); }
+  @media (max-width: 900px) { main:has(.stages.two) .grid { grid-template-columns: 1fr; } }
+  @media (max-width: 560px) { .stages.two { grid-template-columns: 1fr; } }
+  #distance { margin: 10px 0 0; padding: 8px 12px; border-left: 6px solid var(--idle); background: var(--chip); font-size: 15px; min-height: 40px; }
+  #distance b { font: 700 24px/1 var(--sign); }
+  #distance.hidden, #cameraNotice:empty { display: none; }
+  #cameraNotice { margin: 10px 0 0; padding: 8px 12px; border-left: 6px solid var(--caution); background: var(--chip); }
   .controls { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; margin-top: 12px; }
   .controls label { color: var(--muted); font-size: 12px; display: flex; flex-direction: column; gap: 3px; }
   select, input[type=range] { accent-color: var(--accent); }
@@ -164,7 +178,12 @@
   </details>
   <section id="live" class="grid">
     <div class="card">
-      <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas></div>
+      <div id="stages" class="stages">
+        <div class="stage"><video id="video" playsinline muted></video><canvas id="overlay"></canvas><span class="camName">Camera 1</span></div>
+        <div class="stage"><video id="video2" playsinline muted></video><canvas id="overlay2"></canvas><span class="camName">Camera 2</span></div>
+      </div>
+      <p id="distance" class="hidden"></p>
+      <p id="cameraNotice" role="status"></p>
       <div class="controls">
         <button id="startBtn" class="btn">Bật camera</button>
         <button id="videoBtn" class="btn ghost">Chạy video có sẵn</button>
@@ -172,6 +191,8 @@
         <button id="resetBtn" class="btn ghost">Đặt lại cảnh báo</button>
         <label>Camera
           <select id="cameraSelect"><option value="">Mặc định của trình duyệt</option></select></label>
+        <label>Camera thứ hai
+          <select id="camera2Select"><option value="">Không dùng</option></select></label>
         <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
@@ -188,6 +209,7 @@
           <button id="testSound" class="btn ghost">Thử âm báo</button>
           <button id="snapshotBtn" class="btn ghost" disabled>Tải ảnh kiểm tra</button>
           <a class="btn ghost" href="/api/session.csv" download="camera_session.csv">Tải số liệu phiên</a>
+          <a id="csv2" class="btn ghost hidden" href="/api/session.csv?camera=2" download="camera2_session.csv">Tải số liệu camera 2</a>
           <a class="btn ghost" href="/api/session.json" download="session.json">Tải thông tin phiên</a>
           <span id="snapshotStatus" class="note"></span>
         </div>
@@ -277,20 +299,29 @@ let cameraToken = '', sequence = 0, lastSync = 0, lastMediaFrame = -1, latestMed
 // recorded). The file is played by the browser from an object URL; it is never uploaded or saved.
 let fileUrl = '', pendingFile = null;
 const mirrored = () => !fileUrl;
-function observeVideoFrames(v,generation) {
+// Second camera: both are photographed at the same moment and sent together, so the server sees one moment from
+// two sides. null when one camera runs. `at` and `taken` say how fresh its picture is and when it was captured.
+let second = null, takenAt = null, limitS = .25, lateLog = [], shownViews = [];
+function observeVideoFrames(v,generation,note=metadata=>{ latestMediaFrame=metadata.presentedFrames; takenAt=metadata.captureTime ?? null; }) {
   if (!v.requestVideoFrameCallback) return;
   v.requestVideoFrameCallback((_,metadata)=>{
     if (generation !== runToken) return;
-    latestMediaFrame=metadata.presentedFrames;
-    observeVideoFrames(v,generation);
+    note(metadata);
+    observeVideoFrames(v,generation,note);
   });
 }
 async function cameraClock(renew=false, generation=runToken) {
-  const sent = performance.now()/1000;
-  const q = new URLSearchParams({client_t:sent});
-  if (renew) q.set('token',cameraToken);
-  const response = await fetch('/api/camera/'+(renew?'renew':'start')+'?'+q,{method:'POST'});
-  const received = performance.now()/1000;
+  let response, received;
+  if (!renew) await ending;
+  for (let tries = 0; ; tries++) {
+    const q = new URLSearchParams({client_t:performance.now()/1000});
+    if (renew) q.set('token',cameraToken); else if (second) q.set('cameras',2);
+    response = await fetch('/api/camera/'+(renew?'renew':'start')+'?'+q,{method:'POST'});
+    received = performance.now()/1000;
+    // Right after a stop the server may still be on the last picture (503): ask again for up to 3 s.
+    if (renew || response.status !== 503 || tries === 30 || generation !== runToken) break;
+    await new Promise(r => setTimeout(r, 100));
+  }
   const data = await response.json();
   if (!response.ok) throw new Error(data.error);
   if (generation !== runToken) {
@@ -298,6 +329,7 @@ async function cameraClock(renew=false, generation=runToken) {
     throw new Error('Phiên camera đã kết thúc');
   }
   cameraToken = data.token;
+  if (!renew) limitS = data.stale_frame_s ?? info.stale_frame_s;     // two cameras get more time per frame
   const sync = await fetch('/api/camera/sync?'+new URLSearchParams({token:cameraToken,client_t:received}),{method:'POST'});
   if (!sync.ok) throw new Error((await sync.json()).error);
   if (generation !== runToken) throw new Error('Phiên camera đã kết thúc');
@@ -336,7 +368,7 @@ async function loadInfo() {
 }
 
 // ---------- live ----------
-const work = document.createElement("canvas");
+const work = document.createElement("canvas"), work2 = document.createElement("canvas");
 // Terms of use (/terms): the camera starts only after consent to the current version. Consent is
 // stored in this browser only; the terms page can withdraw it.
 const TERMS_KEY = 'childsafe_terms', TERMS_VERSION = '2026-12-06';
@@ -360,19 +392,66 @@ $('termsAccept').onclick = () => {
 };
 
 // Which camera: the browser's default, or the one picked here (remembered in this browser only).
-const CAMERA_KEY = 'childsafe_camera';
-let cameraId = '';
-try { cameraId = localStorage.getItem(CAMERA_KEY) || ''; } catch {}
+const CAMERA_KEY = 'childsafe_camera', CAMERA2_KEY = 'childsafe_camera2';
+let cameraId = '', camera2Id = '';
+try { cameraId = localStorage.getItem(CAMERA_KEY) || ''; camera2Id = localStorage.getItem(CAMERA2_KEY) || ''; } catch {}
 async function listCameras() {
   const all = await navigator.mediaDevices?.enumerateDevices?.().catch(() => []) || [];
   const found = all.filter(d => d.kind === 'videoinput' && d.deviceId);   // no ids before the first permission
-  const sel = $('cameraSelect'), wanted = stream?.getVideoTracks()[0]?.getSettings().deviceId || cameraId;
-  const options = found.map((d, i) => new Option(d.label || `Camera ${i + 1}`, d.deviceId));
-  if (wanted && !found.some(d => d.deviceId === wanted))
-    options.push(new Option(found.length ? 'Camera đã chọn (chưa cắm)' : 'Camera đã chọn lần trước', wanted));
-  sel.replaceChildren(new Option('Mặc định của trình duyệt', ''), ...options);
-  sel.value = wanted;
+  for (const [sel, none, wanted] of [
+      [$('cameraSelect'), 'Mặc định của trình duyệt', stream?.getVideoTracks()[0]?.getSettings().deviceId || cameraId],
+      [$('camera2Select'), 'Không dùng', camera2Id]]) {
+    const options = found.map((d, i) => new Option(d.label || `Camera ${i + 1}`, d.deviceId));
+    if (wanted && !found.some(d => d.deviceId === wanted))
+      options.push(new Option(found.length ? 'Camera đã chọn (chưa cắm)' : 'Camera đã chọn lần trước', wanted));
+    sel.replaceChildren(new Option(none, ''), ...options);
+    sel.value = wanted;
+  }
 }
+// Only when a picked camera is missing does the page go on with one camera, and it says so.
+const notice = text => { $('cameraNotice').textContent = text; };
+function openCamera(id) {
+  // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
+  // 30 fps: some USB webcams reach it at 720p only with compressed video, and give 10 otherwise.
+  return navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 },
+    frameRate: { ideal: 30 }, ...(id && { deviceId: { exact: id } }) }, audio: false });
+}
+async function openSecond(generation) {
+  const first = stream.getVideoTracks()[0].getSettings().deviceId;
+  if (first === camera2Id) { notice('Camera 1 và camera 2 đang là cùng một camera. Chọn hai camera khác nhau. Đang chạy bằng một camera.'); return; }
+  let acquired, reply;
+  try {
+    acquired = await openCamera(camera2Id);
+    const response = await fetch('/api/camera/second', {method: 'POST'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    reply = await response.json();
+  } catch (e) {
+    acquired?.getTracks().forEach(t => t.stop());
+    if (generation === runToken) notice((['OverconstrainedError', 'NotFoundError'].includes(e.name) ? 'Không tìm thấy camera thứ hai.'
+      : 'Không mở được camera thứ hai (' + e.message + ').') + ' Đang chạy bằng một camera.');
+    return;
+  }
+  if (generation !== runToken) { acquired.getTracks().forEach(t => t.stop()); return; }
+  const mine = second = {stream: acquired, video: $('video2'), at: performance.now(), taken: null, calibration: reply};
+  for (const track of acquired.getVideoTracks()) track.addEventListener('ended', () => {
+    if (second === mine) oneCamera('Camera thứ hai bị ngắt. Đã chuyển sang một camera.');
+  });
+  second.video.srcObject = acquired;
+  await second.video.play().catch(() => {});      // if it never plays, the loop goes back to one camera
+}
+// Go on with the same camera 1 alone: a new session with the usual limits. The choice of camera 2 stays saved
+// for the next visit.
+function oneCamera(why) {
+  if (!running && !starting) return;
+  const chosen = cameraId, inUse = stream?.getVideoTracks()[0]?.getSettings().deviceId;
+  stop(); camera2Id = ''; cameraId = inUse || chosen;
+  start().finally(() => { cameraId = chosen; }); notice(why);
+}
+$('camera2Select').onchange = () => {
+  camera2Id = $('camera2Select').value; notice('');
+  try { localStorage.setItem(CAMERA2_KEY, camera2Id); } catch {}
+  if ((running || starting) && !fileUrl) { stop(); start(); }
+};
 $('cameraSelect').onchange = () => {
   cameraId = $('cameraSelect').value;
   try { localStorage.setItem(CAMERA_KEY, cameraId); } catch {}
@@ -405,10 +484,12 @@ async function start(file=null) {
   } else {
     let acquired;
     try {
-      // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
-      // 30 fps: some USB webcams reach it at 720p only with compressed video, and give 10 otherwise.
-      acquired = await navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 },
-        frameRate: { ideal: 30 }, ...(cameraId && { deviceId: { exact: cameraId } }) }, audio: false });
+      let id = cameraId;
+      if (!id && camera2Id) {       // the browser's default may be the very camera picked as the second one
+        const all = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+        id = all.find(d => d.kind === 'videoinput' && d.deviceId && d.deviceId !== camera2Id)?.deviceId || '';
+      }
+      acquired = await openCamera(id);
     } catch (e) {
       if (generation === runToken) {
         stop();
@@ -424,6 +505,8 @@ async function start(file=null) {
       stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
     });
     v.srcObject = stream;
+    if (camera2Id) await openSecond(generation);
+    if (generation !== runToken) return;
     listCameras();
   }
   $("liveErr").textContent = "";
@@ -431,8 +514,11 @@ async function start(file=null) {
     if (generation === runToken) { stop(); $("liveErr").textContent=e.message; } return;
   }
   if (generation !== runToken) return;
-  sequence = 0; lastMediaFrame = latestMediaFrame = -1;
+  sequence = 0; lastMediaFrame = latestMediaFrame = -1; takenAt = null; lateLog = []; shownViews = [];
   observeVideoFrames($("video"),generation);
+  if (second) observeVideoFrames(second.video,generation,m=>{ if (second) { second.at = performance.now(); second.taken = m.captureTime ?? null; } });
+  $('stages').classList.toggle('two', !!second); $('distance').classList.toggle('hidden', !second);
+  if (second) { $('csv2').classList.remove('hidden'); showDistance(null); }
   if ($('sound').checked) {
     if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
     audioContext.resume().catch(()=>{ $('sound').checked=false; });
@@ -442,14 +528,18 @@ async function start(file=null) {
   frames = 0; lastFpsT = performance.now();
   $("startBtn").textContent = fileUrl ? "Dừng video" : "Tắt camera"; loop(runToken);
 }
+let ending = null;                     // the last session's goodbye; a new one waits for it
 function stop() {
   starting = false;
-  if (cameraToken) fetch('/api/camera/end?'+new URLSearchParams({token:cameraToken}),{method:'POST'});
+  if (cameraToken) ending = fetch('/api/camera/end?'+new URLSearchParams({token:cameraToken}),{method:'POST'}).catch(()=>{});
   cameraToken = '';
   running = false; runToken++; $("startBtn").textContent = "Bật camera";
   $('snapshotBtn').disabled=true; $('videoBtn').disabled=false;
   if (stream) stream.getTracks().forEach(t => t.stop());
   stream = null;
+  if (second) { second.stream.getTracks().forEach(t => t.stop()); second.video.srcObject = null; second = null; }
+  $('stages').classList.remove('two'); $('distance').classList.add('hidden');
+  $('overlay2').getContext('2d').clearRect(0, 0, 9999, 9999);
   if (fileUrl) {
     const v = $('video'); v.pause(); v.onended = v.onerror = null;
     v.removeAttribute('src'); v.load(); URL.revokeObjectURL(fileUrl); fileUrl = '';
@@ -460,6 +550,53 @@ function stop() {
   if (sim) renderSim();
 }
 
+// Camera: mirrored, so the overlay matches the mirrored preview. File: as recorded.
+function picture(v, canvas) {
+  canvas.width = v.videoWidth; canvas.height = v.videoHeight;
+  const c = canvas.getContext("2d");
+  if (mirrored()) c.setTransform(-1, 0, 0, 1, canvas.width, 0); else c.setTransform(1, 0, 0, 1, 0, 0);
+  c.drawImage(v, 0, 0);
+  return new Promise(r => canvas.toBlob(r, "image/jpeg", 0.85));
+}
+// Both cameras' answer as one, for the status panel and the person cards.
+function together(res, views) {
+  const all = views.flatMap((v, i) => v.people.map(p => ({...p, camera: i+1, track_id: `${i+1}:${p.track_id}`})));
+  return {...views[0], ...res.overall, people: all, objects: views.flatMap(v => v.objects), views, notify: res.notify,
+          escalated: res.escalated, escalate_after_s: res.escalate_after_s,
+          detector_ok: views.every(v => v.detector_ok), classifier_ok: views.every(v => v.classifier_ok),
+          limitations: [...new Set([...(res.camera2_error ? [`Camera 2 gặp lỗi (${res.camera2_error}); đang dựa vào camera 1.`] : []),
+                                    ...views.flatMap(v => v.limitations)])]};
+}
+// A late view of one camera keeps its last good picture for a moment, unless it reports a higher level.
+function settle(views) {
+  const now = performance.now(), hold = 1000*(info.display_hold_s ?? 0);
+  shownViews = views.map((v, i) => {
+    const old = shownViews[i];
+    return v.expired && old && now-old.at < hold && v.level <= old.view.level ? old : {view: v, at: now};
+  });
+  return shownViews.map(o => o.view);
+}
+// Two cameras need nearly twice the work. When the laptop cannot keep up, both would miss things: keep one that works.
+function keepsUp(late) {
+  lateLog = [...lateLog.slice(-29), late];
+  const count = lateLog.filter(Boolean).length;
+  if ((lateLog.length === 30 && count > 15) || (lateLog.length >= 12 && lateLog.slice(-12).every(Boolean))) {
+    oneCamera('Máy không kịp xử lý hai camera nên đã tự chuyển sang một camera. Cắm sạc, đóng bớt chương trình rồi chọn lại camera thứ hai.');
+    return false;
+  }
+  return true;
+}
+function showDistance(d) {
+  const box = $('distance'), c = second?.calibration || {}, cm = v => v.toFixed(v < 10 ? 1 : 0).replace('.', ',') + ' cm';
+  const parts = !c.calibration ? [c.error || 'Chưa hiệu chuẩn hai camera nên chưa đo được khoảng cách bằng cm. Cảnh báo vẫn chạy bình thường.']
+    : !d ? ['Khoảng cách miệng–vật: đang chờ hình…'] : d.problem ? [d.problem]
+    : d.cm != null ? ['Khoảng cách miệng–vật: khoảng ', cm(d.cm)]
+    : d.at_least_cm != null ? ['Khoảng cách miệng–vật: ít nhất ', cm(d.at_least_cm)] : ['Khoảng cách miệng–vật: ' + d.waiting];
+  const number = parts[1] && Object.assign(document.createElement('b'), {textContent: parts[1]});
+  box.replaceChildren(parts[0], ...(number ? [number] : []));
+  box.title = c.calibration ? `Theo lần hiệu chuẩn "${c.calibration}" (${c.made}). Chỉ để xem, không thay đổi cảnh báo.` : '';
+}
+
 async function loop(token) {
   if (!running || token !== runToken) return;
   const v = $("video");
@@ -468,34 +605,45 @@ async function loop(token) {
     if (!await nextFrame(v)) { setTimeout(()=>loop(token),0); return; }
   } catch(e) { if (token === runToken) { stop(); $("liveErr").textContent=e.message; } return; }
   if (!running || token !== runToken) return;
+  if (second && performance.now()-second.at > 2000 && second.video.requestVideoFrameCallback) {
+    oneCamera('Camera thứ hai không gửi hình nữa. Đã chuyển sang một camera.'); return;
+  }
+  if (second && !second.video.videoWidth) { setTimeout(()=>loop(token),50); return; }
   const captureT = performance.now()/1000; // browser snapshot time, not sensor capture
-  work.width = v.videoWidth; work.height = v.videoHeight;
-  const wctx = work.getContext("2d");
-  // Camera: mirror, so the overlay matches the mirrored preview. File: as recorded.
-  if (mirrored()) wctx.setTransform(-1, 0, 0, 1, work.width, 0); else wctx.setTransform(1, 0, 0, 1, 0, 0);
-  wctx.drawImage(v, 0, 0);
-  const blob = await new Promise(r => work.toBlob(r, "image/jpeg", 0.85));
+  const taken = [picture(v, work), ...(second ? [picture(second.video, work2)] : [])];
+  const gap = second && takenAt != null && second.taken != null ? Math.abs(takenAt-second.taken)/1000 : .05;
+  const jpegs = await Promise.all(taken);
   if (!running || token !== runToken) return;
+  const pair = jpegs.length === 2, blob = pair ? new Blob(jpegs) : jpegs[0];
   const q = new URLSearchParams({ kind: $("kind").value, severity: $("sev").value,
-                                 token:cameraToken,sequence:++sequence,capture_t:captureT });
+                                 token:cameraToken,sequence:++sequence,capture_t:captureT,
+                                 ...(pair && { first: jpegs[0].size, pair_gap: gap.toFixed(4) }) });
   try {
     const t0 = performance.now();
     const response = await fetch("/api/frame?" + q, { method: "POST", body: blob, signal: AbortSignal.timeout(10000) });
     if (!response.ok) throw new Error('HTTP '+response.status);
     const res = await response.json();
     if (!running || token !== runToken) return;
-    lastRaw = res;   // the simulation places its object on the latest person seen, even from a late frame
+    const views = pair ? res.views : [res];
+    if (pair && !keepsUp(performance.now()/1000-captureT > limitS || views.some(v => v.expired))) return;
+    lastRaw = views[0];   // the simulation places its object on the latest person seen, even from a late frame
     // A late or expired frame carries no observation. Within info.display_hold_s of the last good
     // result keep showing that result instead of clearing the overlay or flashing KHÔNG KẾT LUẬN
     // (display only: the server's alert state and session rows are unchanged).
-    const late = performance.now()/1000-captureT > info.stale_frame_s || res.expired;
+    const late = performance.now()/1000-captureT > limitS || res.expired;
     // A higher level is never held back.
-    const hold = late && res.level <= lastShownLevel && performance.now()-lastGood < 1000*(info.display_hold_s ?? 0);
+    const level = pair ? res.overall.level : res.level;
+    const hold = late && level <= lastShownLevel && performance.now()-lastGood < 1000*(info.display_hold_s ?? 0);
     if (late && !hold) throw new Error('Kết quả ảnh đã cũ; đang lấy ảnh mới');
     $("liveErr").textContent = "";
     lastReply = performance.now();
-    const shown = sim ? simulated(res) : res;   // display only; the server's session rows stay real
-    if (!hold) { lastGood = performance.now(); lastShownLevel = res.level; draw(shown); renderRuntime(shown); }
+    const seen = pair && !hold ? settle(views) : views;
+    const shown = sim ? simulated(seen[0]) : pair ? together(res, seen) : res;   // display only; the server's session rows stay real
+    if (!hold) {
+      lastGood = performance.now(); lastShownLevel = level;
+      draw(sim ? shown : seen[0]); if (seen[1]) draw(seen[1], $('overlay2'), '2'); else $('overlay2').getContext('2d').clearRect(0, 0, 9999, 9999);
+      renderRuntime(shown); if (pair) showDistance(res.distance);
+    }
     if (!hold && sim) simShownAt = performance.now();
     if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
     if (!hold) lastLevel = tone(shown);
@@ -512,7 +660,7 @@ async function loop(token) {
     $("liveErr").textContent = "Chưa có kết quả mới: " + e.message;
     $('runtimeStatus').textContent='Thiếu dữ liệu quan sát; đang lấy ảnh mới.';
     $('liveModels').replaceChildren();
-    $('overlay').getContext('2d').clearRect(0,0,$('overlay').width,$('overlay').height);
+    for (const cv of [$('overlay'), $('overlay2')]) cv.getContext('2d').clearRect(0,0,cv.width,cv.height);
   }
   // Camera frames already pace nextFrame(). An extra rendering callback can
   // throttle inference when the browser deprioritizes painting this panel.
@@ -533,8 +681,8 @@ function beep(level) {
   lastBeep = performance.now();
 }
 const tone = res => res.escalated && res.level === 1 ? 2 : res.level;
-async function downloadSnapshot() {
-  const v=$('video'),generation=runToken;
+async function downloadSnapshot(v=$('video'),name='') {
+  const generation=runToken;
   if (!running || !v.videoWidth || !v.videoHeight) return;
   const canvas=document.createElement('canvas'); canvas.width=v.videoWidth; canvas.height=v.videoHeight;
   const context=canvas.getContext('2d',{alpha:false});
@@ -545,7 +693,7 @@ async function downloadSnapshot() {
   // Explicit user click only. No overlay/predicted labels, upload, automatic
   // recording or use of this frame as training ground truth.
   const url=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=url;link.download=`childsafe_frame_${Date.now()}.png`;
+  link.href=url;link.download=`childsafe_frame${name}_${Date.now()}.png`;
   document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),3000);
   $('snapshotStatus').textContent='Đã tải ảnh camera nguyên khung; bạn tự kiểm tra và gán nhãn.';
@@ -597,7 +745,7 @@ function renderRuntime(res) {
   const status = $('runtimeStatus');
   status.replaceChildren();
   const inconclusive = personInconclusive;
-  const allInconclusive = frameInconclusive(res);
+  const allInconclusive = 'conclusive' in res ? !res.conclusive : frameInconclusive(res);
   const heading = document.createElement('h3');
   heading.textContent = allInconclusive ? 'KHÔNG KẾT LUẬN' : res.sim_label || names[res.level];
   heading.className = allInconclusive || (res.level === 0 && !res.green) ? 'limited' : ['normal', 'caution', 'danger'][res.level];
@@ -608,12 +756,14 @@ function renderRuntime(res) {
     : !res.people.some(p => !p.ignored_adult) ? 'Không thấy ai trong khung hình. Chỉnh camera để thấy bé.'
     : 'Kiểm tra trực tiếp khi cần; điều chỉnh góc nhìn hoặc ánh sáng nếu vùng miệng bị che hay quá nhỏ.';
   if (action) status.append(line(action));
+  if (res.views && res.level > 0) status.append(line(`Camera ${res.lead+1} đang thấy dấu hiệu này.`));
   if (res.escalated && res.level === 1)
     status.append(line(`Dấu hiệu cần chú ý kéo dài quá ${res.escalate_after_s} giây: đã nâng thành báo khẩn`
                        + (info.phone_alerts ? ' và gửi tới điện thoại.' : '.'), 'urgent'));
   if (res.reason && !res.people.some(p => p.reason === res.reason)) status.append(line(res.reason, 'note'));
   const broken = [!res.detector_ok && 'bộ định vị lỗi', !res.classifier_ok && 'bộ phân loại lỗi'].filter(Boolean);
-  status.append(line([`${res.people.length} người`, `${res.objects.length} vật`, ...broken].join(' · '), 'note'));
+  const count = v => `${v.people.length} người, ${v.objects.length} vật`;
+  status.append(line([...(res.views ? res.views.map((v, i) => `Camera ${i+1}: ${count(v)}`) : [count(res)]), ...broken].join(' · '), 'note'));
   const limits = [...(res.green ? [] : ['Quan sát hạn chế: kết quả có thể bỏ sót.']), ...res.limitations];
   if (limits.length) {
     const more = document.createElement('details'); more.className = 'more';
@@ -633,7 +783,7 @@ function renderRuntime(res) {
     const card=document.createElement('div'); card.className='card model';
     const ag = info?.age_group || {};
     const head=document.createElement('div'); head.className='head';
-    const title=document.createElement('h3'); title.textContent=`Người ${person.id}`;
+    const title=document.createElement('h3'); title.textContent=(person.camera ? `Camera ${person.camera} · ` : '')+`Người ${person.id}`;
     const chip=document.createElement('span'); chip.className='chip'+(person.age_group === 'child' ? ' child' : '');
     chip.textContent = ag.enabled === false ? 'Không lọc theo tuổi'
       : {child:'Trẻ em', adult: person.ignored_adult ? 'Người lớn · không báo' : 'Người lớn'}[person.age_group] || 'Chưa rõ tuổi';
@@ -688,12 +838,12 @@ setInterval(() => {
   if (running && !sim && performance.now()-lastReply > 1500) {
     $('runtimeStatus').textContent='Chưa nhận được kết quả mới — không dùng trạng thái cũ để kết luận an toàn.';
     $('liveModels').replaceChildren();
-    $('overlay').getContext('2d').clearRect(0,0,$('overlay').width,$('overlay').height);
+    for (const cv of [$('overlay'), $('overlay2')]) cv.getContext('2d').clearRect(0,0,cv.width,cv.height);
   }
 },500);
 
-function draw(res) {
-  const cv = $("overlay"), st = cv.parentElement.getBoundingClientRect();
+function draw(res, cv = $("overlay"), key = '') {
+  const st = cv.parentElement.getBoundingClientRect();
   cv.width = st.width; cv.height = st.height;
   const ctx = cv.getContext("2d");
   // map image coords -> displayed (object-fit: contain)
@@ -729,15 +879,15 @@ function draw(res) {
   };
   for (const object of res.objects) {
     const owner = held.find(p => iou(p.object_box, object.box) > .8);
-    box(object.box, owner ? stableLabel('held', named(owner, object.label), now, used, object.box)
-                          : isFood(object.label) ? stableLabel('yolo', 'đồ ăn', now, used, object.box)
-                          : 'YOLO: '+stableLabel('yolo', object.label, now, used, object.box),
+    box(object.box, owner ? stableLabel('held'+key, named(owner, object.label), now, used, object.box)
+                          : isFood(object.label) ? stableLabel('yolo'+key, 'đồ ăn', now, used, object.box)
+                          : 'YOLO: '+stableLabel('yolo'+key, object.label, now, used, object.box),
         owner ? '#ffffff' : '#f0a92b');
     if (object.mask.length) { ctx.beginPath(); object.mask.forEach((point,i)=>{ const [x,y]=P(point); i ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }); ctx.closePath(); ctx.stroke(); }
   }
   // Held objects found only by the zoomed hand/mouth pass are not in res.objects.
   for (const p of held) if (!res.objects.some(o => iou(p.object_box, o.box) > .8))
-    box(p.object_box, stableLabel('held', named(p, p.yolo_label), now, used, p.object_box), '#ffffff');
+    box(p.object_box, stableLabel('held'+key, named(p, p.yolo_label), now, used, p.object_box), '#ffffff');
   pruneLabels(now);
 }
 
@@ -894,7 +1044,7 @@ document.addEventListener('visibilitychange',()=>{
 $("startBtn").onclick = () => start();
 $("videoBtn").onclick = () => { if (!running && !starting) { $("videoFile").value = ''; $("videoFile").click(); } };
 $("videoFile").onchange = () => { const file = $("videoFile").files[0]; if (file) start(file); };
-$('snapshotBtn').onclick=downloadSnapshot;
+$('snapshotBtn').onclick=async()=>{ await downloadSnapshot(); if (second) await downloadSnapshot(second.video,'_camera2'); };
 $("testSound").onclick = async () => {
   if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
   await audioContext.resume(); beep(1);
