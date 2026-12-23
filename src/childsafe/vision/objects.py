@@ -6,8 +6,13 @@ import numpy as np
 from childsafe.vision.tracking import iou,object_candidates
 
 
-def same_object(prev_box,prev_label,obj):
-    if prev_label!=obj.label: return False
+def same_object(prev_box,prev_label,obj,decisive=None):
+    """Is `obj` the object of the last picture? `decisive`: names that raise no alert, and knife, fork, scissors. With it, a
+    box that has hardly moved stays the same object under another name, unless one of the two is decisive: time as a cup
+    never counts for a phone, nor time as a knife for a spoon."""
+    if prev_label!=obj.label:
+        return (decisive is not None and prev_label not in decisive and obj.label not in decisive
+                and iou(prev_box,obj.box)>=.5)
     if iou(prev_box,obj.box)>=.2: return True
     a=np.asarray(prev_box); b=np.asarray(obj.box)
     size=max(a[2]-a[0],a[3]-a[1])
@@ -70,8 +75,8 @@ def object_at_mouth(objects,people,landmarks,max_face_widths=.35,max_size_face_w
 
 
 class MaskEvidence:
-    def __init__(self,cfg,max_gap_s=.25):
-        self.cfg,self.max_gap_s=cfg,max_gap_s
+    def __init__(self,cfg,max_gap_s=.25,decisive=None):
+        self.cfg,self.max_gap_s,self.decisive=cfg,max_gap_s,decisive      # decisive: see same_object
         self.reset()
 
     def reset(self):
@@ -88,7 +93,7 @@ class MaskEvidence:
         if (hold is not None and obj is not None and not result.get('mask_reliable') and self.previous is not None
                 and not self.missing and result.get('candidate_localization')=='mask'
                 and obj.confidence>=hold and 0<t-self.previous[0]<=self.max_gap_s
-                and same_object(self.previous[1],self.previous[2],obj)):
+                and same_object(self.previous[1],self.previous[2],obj,self.decisive)):
             result.update(mask_reliable=True,proximity_evidence=True,mask_conf_held=True,
                           object_d_relative=result['candidate_object_d_relative'],
                           object_d_px=result.get('candidate_object_d_px',math.nan))
@@ -104,7 +109,7 @@ class MaskEvidence:
             if self.previous is not None:
                 pt,box,label,old_signature,old_area=self.previous
                 overlap=np.count_nonzero(signature&old_signature)/max(np.count_nonzero(signature|old_signature),1)
-                continuous=(0<t-pt<=self.max_gap_s and same_object(box,label,obj) and
+                continuous=(0<t-pt<=self.max_gap_s and same_object(box,label,obj,self.decisive) and
                             max(area,old_area)/max(min(area,old_area),1)<=self.cfg.get('max_mask_area_ratio',2.) and
                             overlap>=self.cfg.get('min_mask_shape_iou',.5))
                 if not continuous:

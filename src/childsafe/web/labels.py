@@ -1,5 +1,6 @@
 """Presentation labels; numerical evidence and replay reasons remain unchanged."""
 from childsafe.alerts.processor import HARMLESS_REASON, WATCH_REASON
+from childsafe.vision.names import UNCLEAR
 
 REASONS = {
     'hand near face; no localized object evidence':'Tay gần mặt; chưa định vị được vật, không đủ để phát cảnh báo',
@@ -43,6 +44,11 @@ REASONS = {
 FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 'orange':'cam', 'broccoli':'bông cải',
               'carrot':'cà rốt', 'hot dog':'xúc xích', 'pizza':'pizza', 'donut':'bánh vòng', 'cake':'bánh ngọt',
               'fruit':'trái cây', 'food':'đồ ăn'}
+
+
+def shown_name(label):
+    """A detector name for the screen. An object whose name YOLO can hardly know says so instead of guessing."""
+    return 'vật chưa rõ' if label == UNCLEAR else label
 
 AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 

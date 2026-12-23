@@ -19,6 +19,7 @@ from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
 from childsafe.vision.elevated import ElevatedQuality, light, object_proximity
+from childsafe.vision.names import SteadyNames
 from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
                                      sharp_without_hand)
 from childsafe.vision.people import EarlyLook, detect_person
@@ -103,6 +104,7 @@ class FramePipeline:
         from childsafe.vision.second_opinion import SecondOpinion
         first = getattr(self.detector, 'primary', self.detector)
         self.second_opinion = SecondOpinion(self.classifier, cfg, getattr(first, 'weights_file', ''))
+        self.steady_names = SteadyNames(cfg)
         if self.second_opinion.ready and isinstance(first, SegmentationDetector):
             first.lower = self.second_opinion.lower
         if getattr(self.classifier, 'memory_sha256', None):
@@ -171,7 +173,8 @@ class FramePipeline:
         return dict(processor=AlertProcessor(self.cfg, self.components), geometry=GeometryExtractor(),
                     landmarks=None, landmark_failed=False, error='', classifier_error='', features={}, object_box=None,
                     quality=ElevatedQuality(self.cfg.get('quality', {})),
-                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s']),
+                    mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s'],
+                                               self.steady_names.may_rename),
                     age=AgeGroupEstimator(self.cfg.get('age_group', {})))
 
     def _apply_age(self, out, state):
@@ -369,6 +372,7 @@ class FramePipeline:
             self._release_landmarks(state)
         self.states.clear()
         self.tracker.reset()
+        self.steady_names.reset()
         self._roi_hand_cursors={}; self._hand_retry_cursor=0
         self.session_id = self.session_id + 1 if session_id is None else session_id
 
@@ -495,6 +499,8 @@ class FramePipeline:
         self.second_opinion.answers = {}
         if scene.objects and self.second_opinion.ready:
             scene.objects = self._timed('second_opinion_s', self._look_again, rgb, scene, extra_deadline)
+        seen_names = ';'.join(f'{d.label}:{d.confidence:.2f}' for d in scene.objects)      # as YOLO said, for the log
+        scene.objects = self.steady_names(scene.objects, t)
         assignments=assign_objects(scene.objects,active,scene.people,
                                    self.cfg.get('quality',{}).get('max_hand_object_ratio',1.5))
         assigned=assignments.owned
@@ -540,7 +546,7 @@ class FramePipeline:
                      person_x1=float(track.box[2]), person_y1=float(track.box[3]),
                      yolo_people=sum(d.label == 'person' for d in detections), tracked=True,
                      scene_objects=len(scene.objects), roi_objects=roi_found,
-                     scene_object_labels=';'.join(f'{d.label}:{d.confidence:.2f}' for d in scene.objects),
+                     scene_object_labels=seen_names,
                      assigned_objects=len(assigned[pid]))
             f.update(hand_roi_attempted=bool(getattr(lm,'hand_roi_attempted',False)),
                      hand_roi_found=int(getattr(lm,'hand_roi_found',0)),
@@ -578,12 +584,13 @@ class FramePipeline:
                 # Select by visible mask proximity, so a long object's tip is not missed.
                 ranked = [(object_proximity(d,lm,f,self.cfg.get('quality',{})),d) for d in objects]
                 last_box, last_label = state['object_box'], state.get('object_label')
+                decisive = self.steady_names.may_rename
                 proximity, obj = ranked[pick_object(
                     objects, [p['object_d_relative'] if math.isfinite(p['object_d_relative']) else
                               p['candidate_object_d_relative'] for p, _ in ranked],
                     [p['object_face_widths'] for p, _ in ranked], self.cfg,
-                    None if last_box is None else lambda d: _same_object(last_box, last_label, d))]
-                if state['object_box'] is not None and not _same_object(state['object_box'], state.get('object_label'), obj):
+                    None if last_box is None else lambda d: _same_object(last_box, last_label, d, decisive))]
+                if last_box is not None and not _same_object(last_box, last_label, obj, decisive):
                     state['processor'].reset(keep_held_sharp=True)
                     self._clear_classification(state)
                     f['history_reset'] = f['object_switched'] = True

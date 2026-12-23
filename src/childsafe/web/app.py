@@ -33,7 +33,7 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, HARM_NAMES, reason_vi
+from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, HARM_NAMES, reason_vi, shown_name
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
 from childsafe.web.two_cameras import MouthDistance, SecondCamera, for_two_cameras, newest_calibration, together
@@ -390,8 +390,8 @@ class RuntimeDemo(Demo):
                 'mouth': lm.face[MOUTH,:2].mean(0).round(1).tolist() if lm is not None and lm.face is not None else None,
                 # Show each model's prediction independently; an old crop's "other"
                 # must not replace the category of the localized detector region.
-                'object': features.get('object_label') or ('vật trong tay' if features.get('object_present') else ''),
-                'yolo_label': features.get('object_label', ''),
+                'object': shown_name(features.get('object_label')) or ('vật trong tay' if features.get('object_present') else ''),
+                'yolo_label': shown_name(features.get('object_label', '')),
                 'mask_reliable': bool(features.get('mask_reliable')),
                 'object_localized':bool(features.get('object_present')),
                 'object_box':_held_box(pipeline,pid) if features.get('object_present') else None,
@@ -417,7 +417,7 @@ class RuntimeDemo(Demo):
                 if contours:
                     contour = max(contours, key=cv2.contourArea)
                     polygon = cv2.approxPolyDP(contour, .003*cv2.arcLength(contour, True), True)[:,0,:].tolist()
-            objects.append({'label':obj.label, 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
+            objects.append({'label':shown_name(obj.label), 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
         detector = pipeline.detector
         scope = product_scope(self.cfg, pipeline.detector, pipeline.second_opinion.names)
         limitations = ['Chưa hiệu chuẩn camera.']

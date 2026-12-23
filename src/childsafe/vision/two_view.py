@@ -4,6 +4,7 @@ Shared by scripts/stereo_probe.py (the measuring tool) and the two-camera demo p
 """
 import math
 
+from childsafe.vision.names import UNCLEAR
 from childsafe.vision.stereo import hand_region
 
 
@@ -49,7 +50,7 @@ def check_pair(checker, t, person, rows, seen, gap, mouth2):
         hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1),
         hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2),
         score_ok=all(row and row.get('mask_reliable') and row.get('frame_valid', True) for row in rows),
-        same_name=bool(labels[0]) and labels[0] == labels[1],
+        same_name=labels[0] not in ('', UNCLEAR) and labels[0] == labels[1],
         single_object_per_view=single_object_per_view,
     )
 
