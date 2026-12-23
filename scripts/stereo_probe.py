@@ -57,6 +57,39 @@ def point(row, prefix):
     return (float(row.get(prefix + '_x', math.nan)), float(row.get(prefix + '_y', math.nan)))
 
 
+def occlusion_region(row, hands, size):
+    region = hand_region(hands, size)
+    # The face ROI comes from face landmarks in original image coordinates. It can be
+    # present even when the mouth is rejected because the head is turned.
+    if row and row.get('face_ok'):
+        bounds = [row.get(f'quality_roi_{key}', math.nan) for key in ('x0', 'y0', 'x1', 'y1')]
+        if all(math.isfinite(value) for value in bounds):
+            x0, y0, x1, y1 = map(int, bounds)
+            x0, y0 = max(0, x0), max(0, y0)
+            x1, y1 = min(size[0], x1), min(size[1], y1)
+            if x0 < x1 and y0 < y1:
+                region[y0:y1, x0:x1] = True
+    return region
+
+
+def check_pair(checker, t, person, rows, seen, gap, mouth2):
+    """Prepare the same conservative evidence for both stereo verdicts."""
+    labels = [(row or {}).get('object_label') or '' for row in rows]
+    single_object_per_view = all(
+        row and row.get('scene_objects') == 1 and row.get('assigned_objects') == 1
+        and not row.get('association_ambiguous')
+        for row in rows
+    )
+    return checker.update(
+        t, person, point(rows[0], 'mouth'), mouth2, seen[0][0], seen[1][0], gap,
+        hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1),
+        hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2),
+        score_ok=all(row and row.get('mask_reliable') and row.get('frame_valid', True) for row in rows),
+        same_name=bool(labels[0]) and labels[0] == labels[1],
+        single_object_per_view=single_object_per_view,
+    )
+
+
 def alert_of(out, row):
     if row is None:
         return 0, ''
@@ -141,10 +174,8 @@ def main():
                 r = dict(both=NO_B, anchor=NO_B, mode='', anchor_age_s=math.nan)
             else:
                 seen = [pipe.geometry_inputs.get(row['person_id'], (None, ())) if row else (None, ()) for pipe, row in zip(pipes, rows)]
-                r = checker.update(a.received_t, (a.session_id, b.session_id, (row1 or {}).get('person_id')),
-                                   point(row1, 'mouth'), mouth2, seen[0][0], seen[1][0], gap,
-                                   hidden1=hand_region(seen[0][1], cal.size1), hidden2=hand_region(seen[1][1], cal.size2),
-                                   score_ok=all(row and row.get('mask_reliable') for row in rows), same_name=labels[0] == labels[1])
+                person = (a.session_id, b.session_id, (row1 or {}).get('person_id'), (row2 or {}).get('person_id'))
+                r = check_pair(checker, a.received_t, person, rows, seen, gap, mouth2)
             done = time.perf_counter()
             level, why = alert_of(outs[0], row1)
             veto = {v: int(level > 0 and about_near_object(why) and r[v]['verdict'] == 'far') for v in ('both', 'anchor')}

@@ -95,7 +95,13 @@ def sheet(a):
             return None
         used.append(p)
         return json.loads(p.read_text(encoding='utf-8')) if p.suffix == '.json' else pd.read_csv(p)
-    load_csv, sync, cal = load('22/tai.csv'), load('22/dong_bo.csv'), load('23/sai_so.csv')
+    load_csv = load('23/tai.csv')
+    if load_csv is None:
+        load_csv = load('22/tai.csv')
+    sync = load('23/dong_bo.csv')
+    if sync is None:
+        sync = load('22/dong_bo.csv')
+    cal = load('23/sai_so.csv')
     pair, fault, event = load('25/cap_tom_tat.json'), load('25/loi.csv'), load('26/su_kien_tom_tat.json')
     v, m = a.variant, {}
     if load_csv is not None:

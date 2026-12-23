@@ -1,6 +1,6 @@
-"""Can this laptop run two cameras, and how far apart in time are they? (plan: 22/12)
+"""Can this laptop run two cameras, and how far apart in time are they? (plan: 23/12)
 
-    python scripts/measure_two_cameras.py --cam-a 0 --cam-b 1 --kind doll --out outputs/22
+    python scripts/measure_two_cameras.py --cam-a 0 --cam-b 1 --kind doll --out outputs/23
     python scripts/measure_two_cameras.py --cam-a 0 --cam-b 1 --kind adult --consent-confirmed ...
 
 Runs the pipeline on A alone, B alone, then both (--repeats x --seconds each) in the same scene and
@@ -124,7 +124,7 @@ def main():
     ap.add_argument('--kind', choices=['adult', 'doll'], required=True)
     ap.add_argument('--consent-confirmed', action='store_true')
     ap.add_argument('--ckpt', type=Path, default=MOBILENET_CHECKPOINT)
-    ap.add_argument('--out', type=Path, default=Path('outputs/22'))
+    ap.add_argument('--out', type=Path, default=Path('outputs/23'))
     args = ap.parse_args()
     if args.kind == 'adult' and not args.consent_confirmed:
         raise SystemExit('an adult on camera needs written consent: add --consent-confirmed once you have it')

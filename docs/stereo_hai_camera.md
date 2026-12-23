@@ -21,7 +21,7 @@ Camera thứ hai đặt ở góc khác sẽ thấy vật lệch sang một bên 
 4. **Kiểm tra sai số chiếu lại.** Chiếu điểm 3D vừa tính ngược lại vào từng ảnh và so với pixel đã đo. Nếu lệch quá 8 px thì hai pixel có lẽ không phải cùng một điểm (sai người, sai vật, hoặc camera đã bị xê dịch), nên **không dùng** kết quả. Ngưỡng 8 px là giá trị khởi đầu, chưa chỉnh.
 5. **Kiểm tra bằng đường viền** (`rule_out_near`), cách chính từ 22/12. Bước 2–4 có một lỗi: mỗi camera tự chọn điểm vật gần miệng nhất trong ảnh của mình, nên hai điểm có thể là hai đầu khác nhau của vật. Sai số chiếu lại không phải lúc nào cũng phát hiện được. Cách mới không ghép điểm:
    - Vật phải nằm ở nơi mà mask của **cả hai** ảnh cho phép (visual hull, Laurentini 1994, doi 10.1109/34.273735). `hull_distance` tìm chỗ gần miệng nhất trong vùng đó. Vật thật không thể gần hơn, miễn là mask phủ đủ vật và vị trí miệng đúng.
-   - Vùng bàn tay che, phần ngoài ảnh và quãng vật có thể di chuyển giữa hai khung đều được tính là "có thể có vật".
+   - Vùng bàn tay và mặt có thể che vật, phần ngoài ảnh và quãng vật có thể di chuyển giữa hai khung đều được tính là "có thể có vật". Bản thử trả `unknown` khi mask chạm mép ảnh hoặc một ảnh có nhiều ứng viên vật.
    - Kết quả: `far` (chắc chắn xa), `possible` (có thể gần), `unknown` (thiếu bằng chứng, kèm lý do). Chỉ `far` mới được phản biện cảnh báo. Hai trường hợp kia giữ quyết định gốc.
    - **Khi B mất miệng** (`rule_out_from_anchor`): A vẫn cho hướng của miệng. Độ sâu lấy từ mốc 3D gần nhất mà cả hai camera cùng thấy, cộng quãng đầu có thể đã di chuyển. Vật phải bị loại ở mọi vị trí miệng trên đoạn đó mới được kết luận `far`. Mốc quá 0,5 giây, đổi người, ghép lệch hoặc vật sát đầu ở ảnh B thì trả `unknown`.
    - `MouthCheck` chạy hai phiên bản song song trên cùng khung: `both` chỉ quyết khi cả hai thấy miệng, `anchor` thêm trường hợp B mất miệng.
@@ -29,6 +29,8 @@ Camera thứ hai đặt ở góc khác sẽ thấy vật lệch sang một bên 
 7. **Đo tải và đồng bộ** (`scripts/measure_two_cameras.py`), rồi **thử trực tiếp** (`scripts/stereo_probe.py --offset-ms ...`). Chỉ ghi số liệu, không ghi ảnh.
 
 ## Đã kiểm tra được gì
+
+Các số đếm dưới đây mô tả các đợt mô phỏng trước bản vá. Xem [bản nháp sửa lỗi stereo](visef/ban_nhap_sua_loi_stereo.md) để biết ca hồi quy và phạm vi của bản vá.
 
 Tất cả là **mô phỏng** (thanh tròn cạnh miệng, cách camera 900 mm, mask hoàn hảo), không phải camera thật:
 
@@ -55,8 +57,8 @@ Hai script đo và thử trực tiếp đã chạy hết một lượt bằng �
 
 - Mới có một webcam. Cần thêm webcam USB thứ hai để chạy.
 - Các mức `near_mm` 40, tốc độ tay 1 m/s, sai số miệng 15 mm, lệch viền 15 mm và lệch giờ 50 ms đều là giá trị khởi đầu, **chưa có nguồn và chưa chỉnh**. Tay nhanh hơn 1 m/s thì bảo đảm trên không còn đúng.
-- Nếu hai camera nhìn hai vật khác nhau nhưng cùng tên, phép kiểm vẫn có thể bác nhầm.
-- Mask thiếu một phần vật theo phương song song với đường nối hai camera thì không phát hiện được.
+- Bộ dò có thể bỏ sót vật thứ hai, khiến mỗi ảnh còn một vật cùng tên dù đã chọn nhầm. Bố trí thử hiện giới hạn một đạo cụ.
+- Khi mask mất đầu vật và vùng che cũng không được phát hiện, phép so đường viền có thể bỏ qua phần mất theo hướng đường nối hai camera.
 - `--head-mm` (mặc định 100) bỏ qua vật nằm sát đầu ở ảnh B. Trong mô phỏng, tắt nó (0) cũng không gây bác nhầm mà nhận được nhiều ca xa hơn, nhưng đầu thật không phải hình cầu. Chọn giá trị trên dev ngày 24/12.
 - Mỗi camera chạy pipeline riêng, nên tốc độ giảm khoảng một nửa so với một camera. Chưa đo.
 - Chỉ dùng được với một người trong khung hình. Probe chọn khuôn mặt lớn nhất ở mỗi ảnh.
