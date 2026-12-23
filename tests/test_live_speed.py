@@ -195,11 +195,13 @@ def _first_danger(cfg, object_at):
 
 def test_single_missed_detection_pauses_instead_of_restarting_dwell():
     flicker = lambda i: None if i == 4 else 65
-    with_grace = _first_danger(load_config(), flicker)
-    cfg = load_config(); cfg['temporal']['dropout_grace_s'] = 0.
-    without = _first_danger(cfg, flicker)
+    def rules(**kw):                       # dwell_from_first_near bridges a missed frame too; here only the pause is tested
+        cfg = load_config(); cfg['temporal'].update(dwell_from_first_near=False, **kw)
+        return cfg
+    with_grace = _first_danger(rules(), flicker)
+    without = _first_danger(rules(dropout_grace_s=0.), flicker)
     assert with_grace is not None and (without is None or with_grace < without)
-    assert _first_danger(load_config(), lambda i: None if 4 <= i <= 7 else 65) > with_grace  # long gaps still reset
+    assert _first_danger(rules(), lambda i: None if 4 <= i <= 7 else 65) > with_grace  # long gaps still reset
 
 
 def test_moving_thin_object_keeps_its_history():

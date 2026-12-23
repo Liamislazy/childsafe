@@ -31,7 +31,7 @@ Phần "vì sao" không có số nguồn là suy luận của nhóm và AI, chư
 
 ## Khi nào một vật "không báo" vẫn bị báo
 
-- **Mạng phân loại thứ hai nói vật nguy hiểm.** Ví dụ YOLO gọi là cốc nhưng mạng kia nói là dao. Nghi ngờ thì CHÚ Ý, nghi liên tục nửa giây thì NGUY HIỂM.
+- **Mạng phân loại thứ hai nói vật nguy hiểm.** Ví dụ YOLO gọi là cốc nhưng mạng kia nói là dao. Nghi ngờ thì CHÚ Ý, nghi liên tục 0,4 giây thì NGUY HIỂM.
 - **YOLO chưa chắc tên** (điểm dưới 0,5). Vật đã được gọi tên chắc rồi thì giữ tên đó tới 0,35, để điểm dao động không làm báo nhầm.
 - **Có vật khác ở miệng cùng lúc.** Vật có thể nguy hiểm luôn được xét trước, dù cốc ở gần miệng hơn.
 - **Tay kia cầm dao hoặc kéo.**

@@ -108,11 +108,14 @@ smoothing:
   lost_max_s: 3.0           # legacy metadata only; runtime never extends held evidence beyond lost_hold_s
 
 temporal:                   # D1
-  window_s: 0.3333333333333333
+  # A frame takes 0.2 to 0.3 s on the demo laptop. With a gap limit of 0.25 s the history was wiped over and over and
+  # four of five simulated reaches never became DANGER at that pace (docs/toc_do_phan_ung.md, 23/12/2026).
+  window_s: 0.75
   required_evidence_s: 0.1
-  max_gap_s: 0.25
-  dropout_grace_s: 0.3      # if confirmation returns within this time of the last confirmed frame, dwell resumes
+  max_gap_s: 0.5
+  dropout_grace_s: 0.6      # if confirmation returns within this time of the last confirmed frame, dwell resumes
                             # (paused, not reset; the missing interval is never added). 0 = old behaviour
+  dwell_from_first_near: true   # the time the vote above has already seen counts towards rules.dwell_danger_s
   d_enter: 0.35             # normalized distance to enter "near" (hysteresis: enter < exit)
   d_exit: 0.50
   n_of_m: [3, 10]           # legacy metadata only; runtime uses the duration window above
@@ -201,7 +204,7 @@ phone_alerts:
 
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger
-  dwell_danger_s: 0.5       # near for at least this long before danger
+  dwell_danger_s: 0.4       # near for at least this long before danger (0.5 until 23/12/2026)
   dwell_safe_caution_s: 3.0 # legacy CSV only; modern proximity requests caution regardless of category
   ttc_caution_s: 0.8        # unsafe object approaching with time-to-contact below this -> caution
   # A hand-crop guess is diagnostic only; save CPU by disabling it in the live profile.
@@ -255,7 +258,8 @@ runtime:
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
   full_speed: true          # Windows: do not let it slow the app down in the background (runtime/resources.py)
-  stale_frame_s: 0.25
+  stale_frame_s: 0.5         # an answer older than this is thrown away
+  extra_work_s: 0.25        # no second looks (zoom crop, second network, hand retry) once a picture is this old
   camera_index: 0
   width: 1280
   height: 720

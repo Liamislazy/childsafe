@@ -76,12 +76,26 @@ def mask_region_distance(mask, polygon):
     return best
 
 
+def light(roi):
+    """(brightness, sharpness): mean gray level and variance of the 4-neighbour Laplacian."""
+    if not roi.size:
+        return 0., 0.
+    red, green, blue = cv2.split(roi)
+    total = cv2.add(cv2.add(red, green, dtype=cv2.CV_16U), blue, dtype=cv2.CV_16U)   # exact sum
+    gray = total.astype(np.float32) * np.float32(1/3)
+    if min(gray.shape[:2]) <= 2:
+        return float(cv2.mean(gray)[0]), 0.
+    lap = cv2.filter2D(gray, cv2.CV_32F, LAPLACE, borderType=cv2.BORDER_REPLICATE)[1:-1,1:-1]
+    return float(cv2.mean(gray)[0]), float(cv2.meanStdDev(lap)[1][0, 0] ** 2)
+
+
 class ElevatedQuality:
     def __init__(self, cfg):
         self.cfg = cfg
         self.prev_mouth = self.prev_t = None
 
-    def measure(self, rgb, lm, features):
+    def measure(self, rgb, lm, features, whole=None):
+        """whole: gives light(rgb), so that several people without a visible face share one calculation."""
         qc = self.cfg
         h, w = rgb.shape[:2]
         bounds = (0, 0, w, h)
@@ -93,20 +107,8 @@ class ElevatedQuality:
                           min(w, int(hi[0])), min(h, int(hi[1])))
         x0, y0, x1, y1 = bounds
         roi = rgb[y0:y1, x0:x1] if x1 > x0 and y1 > y0 else rgb[:0, :0]
-        # Same channel-mean gray and 4-neighbour Laplacian variance as before, computed with
-        # OpenCV (about 2x faster on a 1280x720 frame).
-        if roi.size:
-            red, green, blue = cv2.split(roi)
-            total = cv2.add(cv2.add(red, green, dtype=cv2.CV_16U), blue, dtype=cv2.CV_16U)   # exact sum
-            gray = total.astype(np.float32) * np.float32(1/3)
-        else:
-            gray = np.zeros(roi.shape[:2], np.float32)
-        brightness = float(cv2.mean(gray)[0]) if gray.size else 0.
-        if min(gray.shape[:2]) > 2:
-            lap = cv2.filter2D(gray, cv2.CV_32F, LAPLACE, borderType=cv2.BORDER_REPLICATE)[1:-1,1:-1]
-            sharpness = float(cv2.meanStdDev(lap)[1][0, 0] ** 2)
-        else:
-            sharpness = 0.
+        whole_picture = bounds == (0, 0, w, h)
+        brightness, sharpness = whole() if whole is not None and whole_picture else light(roi)
         reasons = []
         if not qc.get('min_brightness',40) <= brightness <= qc.get('max_brightness',220):
             reasons.append('poor exposure')

@@ -31,7 +31,7 @@ def test_per_person_pipeline_and_stale_frame():
     assert len(out['persons']) == 2
     assert len({p['person_id'] for p in out['persons']}) == 2
     assert not out['green']
-    pipe.process(rgb,.1,frame_age_s=.5)
+    pipe.process(rgb,.1,frame_age_s=load_config()['runtime']['stale_frame_s']+.01)
     assert detector.calls == 1
     pipe.reset(7)
     _, _, out = pipe.process(rgb,.2)

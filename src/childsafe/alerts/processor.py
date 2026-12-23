@@ -235,6 +235,7 @@ class AlertProcessor:
         # restarting it, so a sustained approach can still reach dwell_danger_s.
         # Shown dwell is 0 while evidence is missing; a dwell paused by a dropout resumes only if
         # confirmation returns within dropout_grace_s of the last confirmed frame.
+        from_vote = False
         grace = tc.get('dropout_grace_s', 0.)
         within_grace = self.last_confirmed_t is not None and 0 < t-self.last_confirmed_t <= grace
         if confirmed:
@@ -242,6 +243,9 @@ class AlertProcessor:
                 self.confirmed_dwell += dt
             elif within_grace and self.paused_dwell > 0:
                 self.confirmed_dwell = self.paused_dwell   # resume; the missing interval is not added
+            elif tc.get('dwell_from_first_near', False):
+                self.confirmed_dwell = self.vote.evidence_s   # the vote has already watched it near for this long
+                self.quiet_dwell, from_vote = 0., True
             self.paused_dwell = 0.
             self.last_confirmed_t = t
         else:
@@ -311,19 +315,22 @@ class AlertProcessor:
         # DANGER needs dwell_danger_s of an object that counts as dangerous. One frame in which a cup or a banana
         # is doubted, after seconds at the mouth, is not enough.
         if confirmed:
+            if from_vote and t - self.known_name[1] <= tc.get('window_s', 10/30):
+                self.quiet_dwell = dwell          # the time counted by the vote was, in part, of something quiet
             self.quiet_dwell = dwell if food or harm else min(self.quiet_dwell, dwell)
         risk_dwell = dwell - self.quiet_dwell if confirmed else 0.
+        long_enough = risk_dwell+1e-6 >= rc['dwell_danger_s']      # four steps of 0.1 s add up to 0.39999...
 
         # ---- D3 alert matrix ------------------------------------------------------------
         level, reason = NORMAL, ""
         if calm:
             pass
         elif near:
-            if (high_category and risk_dwell >= rc['dwell_danger_s']
+            if (high_category and long_enough
                     and (not modern or f.get('proximity_evidence', False))):
                 level, reason = DANGER, ("detected hazard near mouth in image" if hazard_source == 'detector'
                                          else "unsafe object near mouth in image")
-            elif any_object and risk_dwell >= rc['dwell_danger_s'] and f.get('proximity_evidence', False):
+            elif any_object and long_enough and f.get('proximity_evidence', False):
                 level, reason = DANGER, 'non-food object near mouth'
             elif status in ("unsafe", "uncertain", "none"):
                 level, reason = CAUTION, f"{status} object near mouth"
