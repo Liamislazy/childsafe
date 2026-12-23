@@ -38,6 +38,32 @@ Phần "vì sao" không có số nguồn là suy luận của nhóm và AI, chư
 
 Các ngưỡng 0,5, 0,35 và 2,5 là giá trị khởi đầu, chưa tinh chỉnh.
 
+## Khi YOLO gọi sai tên
+
+Ngày 23/12/2026 nhóm thử trước webcam và app hiện "hair drier" (máy sấy) dù không ai cầm máy sấy. Số liệu của phiên đó cho thấy cùng một vật, cùng một chỗ, mà tên đổi qua lại giữa máy sấy, điện thoại, bút và bánh donut. Có hai lỗi:
+
+1. **Tên sai.** YOLO học tên "hair drier" từ 198 vật, ít nhất trong 80 tên. Trung vị là 6.097 vật mỗi tên.
+2. **Đếm lại từ đầu.** App coi vật vừa đổi tên là vật mới, nên thời gian ở gần miệng về 0. Trong 26 giây đầu có 7 lần như vậy dù vật vẫn ở nguyên chỗ. Lỗi này làm báo chậm hoặc bỏ sót.
+
+Cách sửa, ở `src/childsafe/vision/names.py`:
+
+- **Một vật giữ một tên.** App cộng điểm các tên của cùng một khung hộp trong khoảng một giây gần nhất và dùng tên nhiều điểm nhất.
+- **Nghi ngờ thì vẫn báo.** Dao, kéo, nĩa, bút được nhận ngay, không cần đợi đủ điểm, và không giữ tên lại cho vật đến sau. Tên "không báo" (cốc, đồ ăn...) phải nhiều điểm hơn mới thay được tên đang báo.
+- **Đổi tên tại chỗ không làm đếm lại**, trừ khi một trong hai tên là loại "không báo" hoặc là dao, nĩa, kéo. Muỗng thay dao thì vẫn tính là vật mới.
+- **`hair drier`, `toaster`, `baseball bat` không hiện nữa.** Vật chỉ có các tên này hiện là "vật chưa rõ" và vẫn báo như cũ.
+
+| Đã đo | Trước | Sau |
+|---|---|---|
+| Số lần đếm lại dù vật ở nguyên chỗ (phát lại tên và khung hộp của phiên 23/12) | 7 | 0 |
+| Số lần hiện "hair drier" trong phiên đó | 14 | 0 (hiện "vật chưa rõ") |
+
+Đo thêm trên 1.194 vật cỡ cầm tay trong ảnh huấn luyện của Open Images. YOLO chưa học các ảnh này, và đây không phải phần chấm điểm:
+
+- "hair drier" xuất hiện 3 lần, cả 3 đều sai (2 micro, 1 máy ảnh). "baseball bat" xuất hiện 6 lần, đều sai (5 bút, 1 micro). Mẫu này không có máy sấy hay gậy thật, nên không biết YOLO nhận đồ thật đúng bao nhiêu.
+- Với các vật có tên tương ứng trong YOLO và được tìm thấy: tên đúng 501 trên 525 (95%) ở ảnh gốc, 349 trên 412 (85%) khi cắt gần và xoay nghiêng 25 đến 65 độ. **Cầm vật nghiêng thì YOLO dễ gọi sai tên hơn.**
+
+**Chưa đo:** phiên 23/12 không có nhãn, nên chưa biết "vật chưa rõ" ở giây 4 đến 8 thật ra là gì. Các số 1 giây và 50% chồng nhau là giá trị khởi đầu, chưa tinh chỉnh. Nếu YOLO gọi sai suốt bằng một tên khác thì app vẫn hiện tên sai đó.
+
 ## Chọn đạo cụ khi đo hoặc demo
 
 Muốn thấy NGUY HIỂM thì **đừng dùng** cốc, tô, chai, muỗng, sách hay thú bông. Điện thoại, điều khiển hoặc bóng mềm vẫn báo. Đo hai camera cũng vậy: đổi đạo cụ thì số lần báo đổi theo.
