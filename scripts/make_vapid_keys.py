@@ -16,14 +16,17 @@ def b64url(raw: bytes) -> str:
     return base64.urlsafe_b64encode(raw).rstrip(b'=').decode()
 
 
-def main():
+def make_keys() -> dict:
     key = ec.generate_private_key(ec.SECP256R1())
     private = key.private_numbers().private_value.to_bytes(32, 'big')
     public = key.public_key().public_bytes(serialization.Encoding.X962, serialization.PublicFormat.UncompressedPoint)
-    print('VAPID_PUBLIC_KEY=' + b64url(public))
-    print('VAPID_PRIVATE_KEY=' + b64url(private))
-    print('ALERT_TOKEN=' + secrets.token_urlsafe(32))
-    print('MONITOR_CODE=' + secrets.token_hex(3))
+    return dict(VAPID_PUBLIC_KEY=b64url(public), VAPID_PRIVATE_KEY=b64url(private),
+                ALERT_TOKEN=secrets.token_urlsafe(32), MONITOR_CODE=secrets.token_hex(3))
+
+
+def main():
+    for name, value in make_keys().items():
+        print(name + '=' + value)
 
 
 if __name__ == '__main__':

@@ -4,9 +4,15 @@ Never images. Sending runs on its own thread with a small queue, so a slow netwo
 the camera loop. While the demo runs it pings the service every keepalive_s (under Render's
 15-minute idle sleep) and keeps a local copy of the phone subscriptions, restoring them if the
 service restarted and forgot them.
+
+The phone answers: the service says when a notification was on its screen and when the caregiver tapped
+"Tôi đang tới". A real DANGER nobody answers is sent again (REMIND_S, at most REMINDERS times). While frames
+arrive a heartbeat goes out, so the service can tell the phones when this machine goes silent.
+Each finished alert adds a row to delivery.csv (times and level only) for measuring the real delay.
 """
 from __future__ import annotations
 
+import csv
 import json
 import queue
 import threading
@@ -21,6 +27,7 @@ STORE = ROOT / 'outputs' / 'phone_alerts' / 'subscriptions.json'   # outputs/ is
 # Service URL and ALERT_TOKEN remembered on this machine (web_demo.py --remember-phone), so later
 # runs need no environment variable or flag. Git-ignored; holds a secret, never print it.
 SETTINGS = ROOT / 'outputs' / 'phone_alerts' / 'settings.json'
+LOG_FIELDS = ['sent_at', 'level', 'upload_s', 'seen_after_s', 'acked_after_s', 'reminders']
 
 
 def load_settings(path: Path = SETTINGS) -> tuple[str, str]:
@@ -52,6 +59,10 @@ class PhoneNotifier:
     # Quiet time per level. In a webcam test one person got five track IDs in 39 s and each new ID
     # started a fresh DANGER event, so the phone buzzed again seconds later for the same knife.
     REPEAT_S = {2: 20., 1: 60.}
+    REMIND_S, REMINDERS = 30., 2       # provisional: chosen by hand, never tested with caregivers
+    FOLLOW_S, POLL_S = 180., 1.5       # how long and how often to ask what happened to the newest alert
+    HEARTBEAT_S = 15.                  # the service calls the laptop lost after 60 s without one
+    RETRY_S = (2., 5., 10.)            # an alert that could not be sent is tried again after these waits
 
     def __init__(self, url: str, token: str, store: Path = STORE, keepalive_s: float = 600., timeout_s: float = 15.):
         if not url.startswith('https://') and not url.startswith('http://127.0.0.1'):
@@ -63,6 +74,12 @@ class PhoneNotifier:
         self._last_sync = 0.
         self.queue: queue.Queue = queue.Queue(maxsize=20)
         self.status = dict(sent=0, subscribers=None, last_error='', last_sent_t=None)
+        self._follow = None                # the newest alert still waiting for an answer
+        self._lock = threading.Lock()
+        self._frame_t = None               # last processed camera frame; None while the camera is off
+        self._link_down = False
+        self._told_watching = False        # what the service was told last
+        self._beat_t = self._retry_t = 0.
         self._stop = threading.Event()
         self._threads = [threading.Thread(target=self._sender, daemon=True, name='phone-alerts'),
                          threading.Thread(target=self._keepalive, daemon=True, name='phone-alerts-keepalive')]
@@ -76,12 +93,15 @@ class PhoneNotifier:
         if any(s is not None and t - s < self.REPEAT_S.get(level, 60.) for s in recent):
             return False
         self._last_sent[level] = t
-        self.send(level, title, body)
+        self.send(level, title, body, remind=level >= 2)
         return True
 
-    def send(self, level: int, title: str, body: str):
-        """Queue an alert; when the queue is full the oldest waiting alert is dropped."""
-        item = dict(level=int(level), title=title, body=body)
+    def send(self, level: int, title: str, body: str, remind: bool = False):
+        """Queue an alert; remind: send it again when nobody answers."""
+        self._put(dict(level=int(level), title=title, body=body, remind=remind))
+
+    def _put(self, item: dict):
+        """When the queue is full the oldest waiting alert is dropped."""
         while True:
             try:
                 self.queue.put_nowait(item)
@@ -97,7 +117,10 @@ class PhoneNotifier:
         req = urllib.request.Request(self.url + path, data=data, method=method,
                                      headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
         with urllib.request.urlopen(req, timeout=self.timeout_s) as resp:
-            return json.loads(resp.read() or b'{}')
+            out = json.loads(resp.read() or b'{}')
+        if self._link_down:              # only a background check had failed, and the service answers again
+            self._link_down, self.status['last_error'] = False, ''
+        return out
 
     def _sender(self):
         while not self._stop.is_set():
@@ -105,15 +128,24 @@ class PhoneNotifier:
                 item = self.queue.get(timeout=.5)
             except queue.Empty:
                 continue
-            try:
-                out = self._request('POST', '/api/alert', item)
-                if not out.get('subscribers'):
-                    self._sync()              # the service may have restarted: restore, then resend
-                    out = self._request('POST', '/api/alert', item)
-                self.status.update(sent=self.status['sent'] + out.get('sent', 0),
-                                   subscribers=out.get('subscribers'), last_error='', last_sent_t=time.time())
-            except Exception as error:      # network/DNS/HTTP errors: report, keep the demo running
-                self.status['last_error'] = _describe(error)
+            alert = {k: item[k] for k in ('level', 'title', 'body')}       # nothing else leaves this machine
+            for wait in (*self.RETRY_S, None):
+                began = time.monotonic()
+                try:
+                    out = self._request('POST', '/api/alert', alert)
+                    if not out.get('subscribers'):
+                        self._sync()              # the service may have restarted: restore, then resend
+                        out = self._request('POST', '/api/alert', alert)
+                    self.status.update(sent=self.status['sent'] + out.get('sent', 0),
+                                       subscribers=out.get('subscribers'), last_error='', last_sent_t=time.time())
+                    self._start_following(item, out, time.monotonic() - began)
+                    break
+                except Exception as error:      # network/DNS/HTTP errors: report, keep the demo running
+                    self._link_down, self.status['last_error'] = False, _describe(error)
+                    refused = isinstance(error, urllib.error.HTTPError) and error.code < 500
+                    # A wrong token stays wrong, and a newer alert matters more than this one.
+                    if wait is None or refused or not self.queue.empty() or self._stop.wait(wait):
+                        break
 
     def pairing_url(self) -> str:
         """Phone page URL with the pairing code after '#' (never sent to the server by browsers)."""
@@ -145,10 +177,112 @@ class PhoneNotifier:
                 self._request('POST', '/api/restore', {'subscriptions': saved})
         self.status['subscribers'] = len(remote)
 
+    def last_alert(self) -> dict | None:
+        """What happened to the newest alert, for the demo page."""
+        with self._lock:
+            follow = self._follow
+            return None if follow is None else {
+                k: follow[k] for k in ('level', 'seen_after_s', 'acked_after_s', 'reminders')} | {
+                'age_s': round(time.monotonic() - follow['t'], 1), 'reached': follow['reached']}
+
+    def _start_following(self, item: dict, out: dict, took_s: float):
+        if not out.get('id'):        # a service from before receipts existed: nothing to follow
+            return
+        with self._lock:
+            old = self._follow
+            again = item.get('reminder_of')
+            if again is not None:
+                if old is not None and old['key'] == again:
+                    old['ids'].append((out['id'], time.monotonic() - old['t']))
+                return
+            self._follow = dict(key=out['id'], ids=[(out['id'], 0.)], item=item, t=time.monotonic(), sent_at=time.time(),
+                                level=item['level'], reached=out.get('sent', 0), reminders=0, seen_after_s=None,
+                                acked_after_s=None, upload_s=round(max(0., took_s - out.get('took_s', took_s)), 2), done=False)
+            self._log(old)           # a newer alert replaces it
+
+    def _check_answer(self):
+        """Ask about the newest alert; remind when nobody answered a real DANGER."""
+        with self._lock:
+            follow = self._follow
+            if follow is None or follow['done']:
+                return
+            ids, age = list(follow['ids']), time.monotonic() - follow['t']
+        for event_id, offset in ids:         # offset: a reminder's own seconds start later than the first alert's
+            try:
+                state = self._request('GET', '/api/alert/' + event_id)
+            except urllib.error.HTTPError as error:
+                if error.code == 404:
+                    continue                 # the service restarted and forgot it; a reminder gets a new id
+                raise
+            for key in ('seen_after_s', 'acked_after_s'):
+                if follow[key] is None and state.get(key) is not None:
+                    follow[key] = round(state[key] + offset, 2)
+        if follow['acked_after_s'] is not None or age > self.FOLLOW_S:
+            follow['done'] = True
+            with self._lock:
+                self._log(follow)
+        elif (follow['item'].get('remind') and follow['reminders'] < self.REMINDERS
+              and age >= (follow['reminders'] + 1) * self.REMIND_S):
+            follow['reminders'] += 1
+            self._put(dict(follow['item'], body='Nhắc lại, chưa ai trả lời: ' + follow['item']['body'],
+                           reminder_of=follow['key']))
+
+    def _log(self, follow: dict | None):
+        if follow is None or follow.get('logged'):
+            return
+        follow['logged'] = True
+        path = self.store.with_name('delivery.csv')
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            new = not path.is_file()
+            with path.open('a', newline='', encoding='utf-8') as file:
+                out = csv.DictWriter(file, LOG_FIELDS, extrasaction='ignore')
+                if new:
+                    out.writeheader()
+                out.writerow(dict(follow, sent_at=time.strftime('%Y-%m-%d %H:%M:%S', time.localtime(follow['sent_at']))))
+        except OSError as error:         # open in Excel, for example: losing a row must not disturb the alerts
+            print('delivery.csv:', type(error).__name__, flush=True)
+
+    def frame(self):
+        """A camera frame was processed: this machine is watching."""
+        self._frame_t = time.monotonic()
+
+    def camera_off(self):
+        """The camera was turned off on purpose. Anything else that stops the frames counts as a failure."""
+        self._frame_t = None
+
+    def _heartbeat(self):
+        now, last = time.monotonic(), self._frame_t
+        watching = last is not None
+        if watching and now - last >= self.HEARTBEAT_S:
+            return            # the frames stopped by themselves: stay silent so the service raises the alarm
+        if watching == self._told_watching and (not watching or now - self._beat_t < self.HEARTBEAT_S):
+            return
+        if now < self._retry_t:
+            return
+        self._retry_t = now + self.HEARTBEAT_S       # matters only when the request below fails
+        self._request('POST', '/api/heartbeat', {'watching': watching})
+        self._told_watching, self._beat_t, self._retry_t = watching, now, 0.
+
     def _keepalive(self):
+        due = 0.
         while not self._stop.is_set():
-            self.refresh(min_interval_s=0.)
-            self._stop.wait(self.keepalive_s)
+            if time.monotonic() >= due:
+                self.refresh(min_interval_s=0.)
+                due = time.monotonic() + self.keepalive_s
+            for step in (self._heartbeat, self._check_answer):
+                try:
+                    step()
+                except Exception as error:
+                    if getattr(error, 'code', None) != 404:      # 404: a service without heartbeats yet
+                        self._link_down, self.status['last_error'] = True, _describe(error)
+            self._stop.wait(self.POLL_S)
 
     def close(self):
         self._stop.set()
+        if self._told_watching:          # say goodbye, or the phones hear "MẤT LIÊN LẠC" a minute later
+            self.timeout_s = 3.
+            try:
+                self._request('POST', '/api/heartbeat', {'watching': False})
+            except Exception:
+                pass

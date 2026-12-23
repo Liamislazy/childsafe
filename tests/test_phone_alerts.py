@@ -125,7 +125,7 @@ def test_wrong_token_is_named_in_the_status(tmp_path):
 def test_quiet_time_per_level_and_no_caution_right_after_danger(tmp_path):
     notifier = PhoneNotifier('http://127.0.0.1:9', 'secret', store=tmp_path / 's.json', keepalive_s=60, timeout_s=1)
     sent = []
-    notifier.send = lambda *a: sent.append(a[0])
+    notifier.send = lambda *a, **kw: sent.append(a[0])
     try:
         assert notifier.alert(2, 'd', 'b', t=0) and not notifier.alert(2, 'd', 'b', t=10)   # same knife, new track ID
         assert not notifier.alert(1, 'c', 'b', t=30)            # caution right after danger
@@ -142,7 +142,7 @@ def test_web_demo_alerts_on_each_rise_without_images(monkeypatch):
     monkeypatch.setattr('childsafe.pipeline.time', SimpleNamespace(perf_counter=lambda: now[0]))
     sent = []
     demo = runtime('unsafe')
-    demo.notifier = SimpleNamespace(alert=lambda *a: sent.append(a), status={'last_error': ''}, url='https://x', close=lambda: None)
+    demo.notifier = SimpleNamespace(alert=lambda *a: sent.append(a), frame=lambda: None, status={'last_error': ''}, url='https://x', close=lambda: None)
     client = TestClient(create_app(demo))
     try:
         for index in range(15):

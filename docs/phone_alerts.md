@@ -17,7 +17,45 @@ HyperOS và One UI).
 
 ```
 laptop (camera + AI) --chữ, có mã bí mật--> Render: services/notify --Web Push--> Chrome Android
+laptop <---- đã hiện? đã trả lời? --------- Render <---- "đã hiện", "Tôi đang tới" ---- điện thoại
 ```
+
+## Phụ huynh trả lời, và khi laptop mất liên lạc
+
+- Thông báo có nút **Tôi đang tới**. Bấm xong, trang demo trên laptop ghi "Phụ huynh trả lời sau … giây".
+  Nếu lúc bấm điện thoại mất mạng, thông báo hiện lại và nhắc bấm lần nữa.
+- Trước khi có câu trả lời, trang demo ghi điện thoại đã hiện thông báo hay chưa.
+- NGUY HIỂM thật mà không ai trả lời thì nhắc lại sau 30 giây và 60 giây, tối đa hai lần. CHÚ Ý và cảnh mô phỏng
+  (Alt+Q…) không nhắc. **Mốc 30 giây là chọn tay, chưa thử với phụ huynh.**
+- Có hai điện thoại trở lên: một người trả lời thì các máy khác nhận tin im lặng "đã có người trả lời".
+- Khi camera chạy, laptop báo hiệu mỗi 15 giây. Im lặng 60 giây (sập máy, mất mạng, rút webcam, đóng tab) thì điện
+  thoại rung và báo **MẤT LIÊN LẠC**. Bấm tắt camera thì chỉ có tin im lặng "đã tắt camera".
+- Gửi lỗi vì mạng thì laptop thử lại sau 2, 5 và 10 giây.
+- Mỗi cảnh báo thêm một dòng vào `outputs/phone_alerts/delivery.csv`: giờ, mức, thời gian tải lên, số giây tới khi
+  hiện, số giây tới khi trả lời, số lần nhắc. Không có tên vật hay hình ảnh. Dùng file này để đo độ trễ thật.
+
+## Thử khi không có điện thoại
+
+**Điện thoại giả lập** chạy trong trình duyệt của laptop, không cần Render hay mạng:
+
+| Muốn thử | Cách chạy |
+|---|---|
+| Cùng camera thật | Bấm đúp `demo-phone-test.cmd`, hoặc `web_demo.py --phone-sim` |
+| Riêng phần điện thoại, không cần camera hay model | `.venv\Scripts\python scripts\phone_sim.py --fast` rồi mở `http://127.0.0.1:8010/sim` |
+
+Trên điện thoại giả bấm **Quét mã QR** → **Bật thông báo** → **Cho phép**. Trang có nút làm mất mạng, làm mạng chậm, cho
+laptop sập, và mở thêm điện thoại cho phụ huynh thứ hai. `--fast` rút ngắn các mốc chờ (nhắc sau 10 giây, mất liên lạc
+sau 12 giây). Khi chạy `--phone-sim`, điện thoại thật đã ghép **không** nhận cảnh báo.
+
+Cài thêm một lần: `uv pip install --python .venv\Scripts\python.exe pywebpush==2.5.0 -r requirements-companion.txt`.
+Đừng cài `services\notify\requirements.txt` vào `.venv`: file đó hạ phiên bản `fastapi` và `uvicorn` của demo.
+
+| | Điện thoại giả lập | Điện thoại thật |
+|---|---|---|
+| Trang, mã nhận thông báo, dịch vụ | đúng bản thật | có |
+| Mã hóa và chữ ký | thật, điện thoại giả tự giải mã | có |
+| Máy chủ thông báo của Google | **bản giả** | có |
+| Độ trễ thật, tiết kiệm pin, kiểu rung và cách hiện của từng hãng | **không thử được** | có |
 
 ## Cách nhanh cho buổi demo
 
@@ -91,10 +129,10 @@ ghi “Chưa gửi được cảnh báo tới điện thoại”. Demo vẫn ch�
 ## Kiểm thử
 
 ```powershell
-.venv\Scripts\python -m pytest -q tests\test_phone_alerts.py
-.venv-notify\Scripts\python -m pytest -q services\notify\test_app.py
+.venv\Scripts\python -m pytest -q tests\test_phone_alerts.py tests\test_phone_answers.py tests\test_phone_sim.py services\notify
 ```
 
 Đã kiểm tra: mã hóa Web Push bằng khóa do script tạo được giải mã đúng ở phía nhận giả lập.
-**Chưa kiểm tra** gửi qua dịch vụ push thật của Google tới điện thoại, độ trễ thực tế, hay
-khi điện thoại khóa màn hình lâu.
+Ngày 23/12/2026 đã chạy hết đường đi với điện thoại giả lập: ghép đôi, nhận, trả lời, nhắc lại, trả lời khi mất mạng,
+laptop sập. **Chưa kiểm tra** nút trả lời, nhắc lại và báo mất liên lạc trên điện thoại thật qua Google, độ trễ thực tế,
+hay khi điện thoại khóa màn hình lâu.

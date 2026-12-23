@@ -63,7 +63,7 @@ def test_web_demo_sends_one_urgent_alert_and_keeps_the_level_caution(monkeypatch
     monkeypatch.setattr('childsafe.pipeline.time', SimpleNamespace(perf_counter=lambda: now[0]))
     sent = []
     demo = runtime('other')
-    demo.notifier = SimpleNamespace(alert=lambda *a: sent.append(a), status={'last_error': ''}, url='https://x', close=lambda: None)
+    demo.notifier = SimpleNamespace(alert=lambda *a: sent.append(a), frame=lambda: None, status={'last_error': ''}, url='https://x', close=lambda: None)
     process = demo.pipeline.process
 
     def caution(*args, **kwargs):     # the camera keeps seeing an unclear object at the mouth
