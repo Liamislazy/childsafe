@@ -13,7 +13,8 @@ from dataclasses import dataclass, fields
 
 from childsafe.alerts.temporal import Hysteresis, TimeWindow
 from childsafe.alerts.observation import observation, image_observation
-from childsafe.alerts.hazards import assess_hazard, detector_hazard, food_category, strong_detector_category
+from childsafe.alerts.hazards import (assess_hazard, detector_hazard, food_category, object_harm,
+                                      strong_detector_category)
 from childsafe.vision.smoothing import EMA, NoFilter, make_filter
 
 NORMAL, CAUTION, DANGER = 0, 1, 2
@@ -23,6 +24,11 @@ MOUTH_CAUTION_REASONS = {'unsafe object near mouth', 'uncertain object near mout
                          'object near mouth; category does not establish safety', 'safe object at mouth for long',
                          'possible held object near mouth; localization uncertain',
                          'caution held: object was just at the mouth'}
+# CAUTION only kept from moments ago: it keeps the wording, and stays off the phone, of the meal or bottle it came from.
+KEPT_CAUTION_REASONS = {'caution held: object was just at the mouth', 'mouth hidden by hand',
+                        'recent evidence held; mouth/object not observable'}
+# Reasons of objects at the mouth that raise nothing or only the screen (object_harm). escalation.py knows the words.
+HARMLESS_REASON, WATCH_REASON = '{} at the mouth; no alert', '{} at the mouth; screen only'
 
 
 @dataclass
@@ -112,6 +118,9 @@ class AlertProcessor:
         self.prev_confirmed = False
         self.last_confirmed_t = None
         self.paused_dwell = 0.
+        self.quiet_dwell = 0.      # the part of the dwell during which the object did not count as dangerous
+        self.known_name = ('', -math.inf)   # last believed harmless name of this object, and when
+        self.quiet_caution = None  # (reason, eating) of the last CAUTION that stays off the phone
         self.last_classify_t = None
         if not keep_held_sharp or not hasattr(self, 'sharp_frames'):
             self.sharp_frames = deque()   # (t, confident knife/scissors label or '') over rules.held_sharp_window_s
@@ -283,21 +292,38 @@ class AlertProcessor:
             detected_hazard is not None or (status == 'unsafe' and
             (not modern or hazard.status == 'known_hazard') and p_unsafe >= rc['p_unsafe_danger'])))
 
-        food = food_category(f, obj_class, class_conf, status, self.cfg) if modern and self.c.object_gate else ''
-        # rules.any_object_danger (product decision 2026-12-05): any held object that is not food is
-        # DANGER at the mouth, with the same evidence as a knife: a reliable visible mask, near the
-        # mouth for dwell_danger_s. A box-only / uncertain localization still only reaches CAUTION.
+        name = food = harm = ''
+        if modern and self.c.object_gate:
+            name = _label(f.get('object_label'))
+            kept = self.known_name[0] if t - self.known_name[1] <= 1. else ''
+            food = food_category(f, obj_class, class_conf, status, self.cfg, kept)
+            harm = '' if food else object_harm(f, status, self.cfg, kept)
+            if name and (food or harm):
+                self.known_name = (name, t)
+        # What object_harm calls harmless raises nothing at the mouth: a cup means the child is drinking.
+        calm = harm in ('harmless', 'too_big')
+        # rules.any_object_danger (product decision 2026-12-05): any held object that is not food (nor, since
+        # 2026-12-23, in object_harm) is DANGER at the mouth, with the same evidence as a knife: a reliable
+        # visible mask, near the mouth for dwell_danger_s. A box-only / uncertain localization still only
+        # reaches CAUTION.
         any_object = bool(modern and self.c.object_gate and rc.get('any_object_danger', False)
-                          and object_present and not food)
+                          and object_present and not food and not harm)
+        # DANGER needs dwell_danger_s of an object that counts as dangerous. One frame in which a cup or a banana
+        # is doubted, after seconds at the mouth, is not enough.
+        if confirmed:
+            self.quiet_dwell = dwell if food or harm else min(self.quiet_dwell, dwell)
+        risk_dwell = dwell - self.quiet_dwell if confirmed else 0.
 
         # ---- D3 alert matrix ------------------------------------------------------------
         level, reason = NORMAL, ""
-        if near:
-            if (high_category and dwell >= rc['dwell_danger_s']
+        if calm:
+            pass
+        elif near:
+            if (high_category and risk_dwell >= rc['dwell_danger_s']
                     and (not modern or f.get('proximity_evidence', False))):
                 level, reason = DANGER, ("detected hazard near mouth in image" if hazard_source == 'detector'
                                          else "unsafe object near mouth in image")
-            elif any_object and dwell >= rc['dwell_danger_s'] and f.get('proximity_evidence', False):
+            elif any_object and risk_dwell >= rc['dwell_danger_s'] and f.get('proximity_evidence', False):
                 level, reason = DANGER, 'non-food object near mouth'
             elif status in ("unsafe", "uncertain", "none"):
                 level, reason = CAUTION, f"{status} object near mouth"
@@ -308,7 +334,7 @@ class AlertProcessor:
         elif (self.c.approach and d is not None and status == "unsafe" and ttc < rc["ttc_caution_s"]
               and d < self.cfg["cascade"]["d_far"]):
             level, reason = CAUTION, "unsafe object approaching"
-        candidate_active = (modern and valid and visible and not f.get('association_ambiguous',False)
+        candidate_active = (modern and not calm and valid and visible and not f.get('association_ambiguous',False)
                 and (f.get('hand_ok',False) or f.get('mouth_claimed',False)) and f.get('detector_ok',False)
                 and object_present and not _isnan(candidate_d) and candidate_d <= tc['d_enter'])
         candidate_ready = self.candidate_vote(t,candidate_active)
@@ -367,6 +393,15 @@ class AlertProcessor:
         eating = bool(food and level == CAUTION and reason in MOUTH_CAUTION_REASONS and detected_hazard is None)
         if eating:
             reason = 'food near mouth'
+        quiet = ''
+        if harm == 'watch' and level == CAUTION and reason in MOUTH_CAUTION_REASONS:
+            quiet, reason = harm, WATCH_REASON.format(name)
+        elif level == CAUTION and reason in KEPT_CAUTION_REASONS and self.quiet_caution:
+            reason, eating = self.quiet_caution
+            quiet = '' if eating else 'watch'
+        elif calm and level == NORMAL and not _isnan(d_raw) and d_raw <= tc['d_enter']:
+            quiet, reason = harm, HARMLESS_REASON.format('large object' if harm == 'too_big' else name)
+        self.quiet_caution = (reason, eating) if level == CAUTION and (eating or quiet) else None
         end_reason = ''
         if self.event_active and not (held or caution_held):
             if not f.get('source_ok', True):
@@ -413,5 +448,5 @@ class AlertProcessor:
                 'hazard_source':hazard_source,
                 'hazard_policy_version':hazard.policy_version if modern else 'legacy-dataset-v1',
                 'last_evidence_t': self.last_evidence_t, 'held': held or caution_held, 'end_reason': end_reason,
-                'food': food, 'eating': eating,
+                'food': food, 'eating': eating, 'object_harm': harm, 'quiet': quiet,
                 'green': level == NORMAL and quality == 'observable'}

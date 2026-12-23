@@ -63,12 +63,12 @@ bánh vòng, bánh ngọt), hoặc, chỉ khi YOLO không gọi tên gì, khi b�
 Đồ ăn gần miệng vẫn là **CHÚ Ý** trên màn hình (thức ăn là nguyên nhân hóc thường gặp) với lý do
 "Bé đang ăn", nhưng không gửi điện thoại (`food.notify_phone: false`). Không bao giờ áp dụng cho
 NGUY HIỂM hay dao/kéo/nĩa trong tay. Cơm, bún, phở và phần lớn món Việt không có trong danh sách
-COCO nên sẽ hiện là "đồ vật khác". Ngưỡng là giá trị khởi đầu, chưa tinh chỉnh.
+COCO nên không được coi là đồ ăn. Ngưỡng là giá trị khởi đầu, chưa tinh chỉnh.
 
 **Mọi vật không phải đồ ăn ở sát miệng là NGUY HIỂM** (`rules.any_object_danger: true`, quyết định
-05/12/2026): cùng điều kiện bằng chứng như dao (vùng vật đáng tin, ở gần miệng ≥ 0,5 s). Cốc, chai,
-đồ chơi, điện thoại đều tính là "không phải đồ ăn", nên uống nước hay đưa đồ chơi lên miệng cũng báo
-NGUY HIỂM và gửi điện thoại. Chỉ có khung vật (vị trí chưa chắc) thì vẫn là CHÚ Ý. Số lần báo nhầm
+05/12/2026): cùng điều kiện bằng chứng như dao (vùng vật đáng tin, ở gần miệng ≥ 0,5 s).
+Từ 23/12/2026 có ngoại lệ (`object_harm`): cốc và tô không báo gì, chai, muỗng, ly, thú bông, sách
+chỉ hiện CHÚ Ý trên màn hình. Bảng đầy đủ và lý do: [phan_loai_vat.md](phan_loai_vat.md). Chỉ có khung vật (vị trí chưa chắc) thì vẫn là CHÚ Ý. Số lần báo nhầm
 chưa được đo. Đặt `false` để chỉ các vật nguy hiểm đã định nghĩa (dao, kéo, nĩa…) mới lên NGUY HIỂM.
 
 **Số người tối đa** (`runtime.max_people`, mặc định 6, `--max-people 1..10`): vượt số này thì mọi

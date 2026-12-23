@@ -5,18 +5,22 @@ fruit knife, a hand covering the object, a child turned away), so a caregiver wh
 screen must still hear about it if it does not go away. This is a notification policy only: the
 alert level shown and written to the session rows stays CAUTION, so evaluation metrics do not change.
 
-Meals are left out: food at the mouth and a fork held in the hand are CAUTION for minutes while a
-child eats, and would otherwise escalate every meal. So are a hand covering the mouth (thumb
+Meals are left out: food, a spoon or a bottle at the mouth (object_harm.watch) and a fork held in the hand are
+CAUTION for minutes while a child eats, and would otherwise escalate every meal. So are a hand covering the mouth (thumb
 sucking) and a hand at the face with no object. Every other CAUTION reason escalates, so an unknown
 or new reason errs towards warning.
 """
 from __future__ import annotations
 
-from childsafe.alerts.processor import CAUTION, DANGER
+import re
+
+from childsafe.alerts.processor import CAUTION, DANGER, HARMLESS_REASON, WATCH_REASON
 
 # Reasons (the processor's English strings) that never escalate.
 NO_ESCALATION = {'food near mouth', 'mouth hidden by hand', 'hand near face; no localized object evidence',
                  'safe object at mouth for long'}
+# The same for whatever object these two are about: '<label> at the mouth; ...'
+QUIET_OBJECT = re.compile('|'.join('[^;]*' + re.escape(text.format('')) for text in (HARMLESS_REASON, WATCH_REASON)))
 
 
 def escalates(reason: str) -> bool:
@@ -28,6 +32,7 @@ def escalates(reason: str) -> bool:
     rest = reason
     for quiet in NO_ESCALATION:          # some reasons contain '; ' themselves: remove them whole first
         rest = rest.replace(quiet, '')
+    rest = QUIET_OBJECT.sub('', rest)
     # '<fork label> held in hand' is a meal; 'possible knife or scissors in hand' still escalates.
     return any(not (part.endswith(' held in hand') and 'knife' not in part and 'scissors' not in part)
                for part in (p.strip() for p in rest.split(';')) if part)

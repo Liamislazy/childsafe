@@ -11,6 +11,7 @@ import time
 import cv2
 import numpy as np
 
+from childsafe.alerts.hazards import pick_object
 from childsafe.alerts.processor import NORMAL, AlertProcessor
 from childsafe.classifier.fusion import describe
 from childsafe.vision.age_group import ADULT, AgeGroupEstimator
@@ -533,10 +534,12 @@ class FramePipeline:
             if objects:
                 # Select by visible mask proximity, so a long object's tip is not missed.
                 ranked = [(object_proximity(d,lm,f,self.cfg.get('quality',{})),d) for d in objects]
-                proximity, obj = min(ranked,key=lambda item: item[0]['object_d_relative']
-                             if math.isfinite(item[0]['object_d_relative']) else
-                             item[0]['candidate_object_d_relative']
-                             if math.isfinite(item[0]['candidate_object_d_relative']) else math.inf)
+                last_box, last_label = state['object_box'], state.get('object_label')
+                proximity, obj = ranked[pick_object(
+                    objects, [p['object_d_relative'] if math.isfinite(p['object_d_relative']) else
+                              p['candidate_object_d_relative'] for p, _ in ranked],
+                    [p['object_face_widths'] for p, _ in ranked], self.cfg,
+                    None if last_box is None else lambda d: _same_object(last_box, last_label, d))]
                 if state['object_box'] is not None and not _same_object(state['object_box'], state.get('object_label'), obj):
                     state['processor'].reset(keep_held_sharp=True)
                     self._clear_classification(state)
@@ -621,7 +624,7 @@ class FramePipeline:
             out = self._apply_age(state['processor'].step(f, obj_result), state)
             f['ignored_adult'] = out['ignored_adult']
             f.update({k:out[k] for k in ('hazard_status','hazard_type','hazard_policy_version','hazard_source','risk_distance_source',
-                                         'food','eating')})
+                                         'food','eating','object_harm')})
             out.update(person_id=pid, box=track.box, session_id=self.session_id, visible=True)
             state['box'] = track.box
             f.update({k: obj_result.get(k, math.nan) if obj_result else ('' if k == 'obj_class' else math.nan)
@@ -704,9 +707,10 @@ class FramePipeline:
         if outputs and not considered:
             aggregate['reason'] = 'only adults in view'
         # Level for phone notifications: a CAUTION that is only someone eating stays on screen but
-        # is not pushed (food.notify_phone false), so a meal does not buzz the phone every bite.
+        # is not pushed (food.notify_phone false), so a meal does not buzz the phone every bite. Nor is a
+        # cup, a bottle or another object that object_harm keeps off the phone.
         quiet_food = not self.cfg.get('food', {}).get('notify_phone', True)
-        phone = [o for o in considered if not (quiet_food and o.get('eating'))]
+        phone = [o for o in considered if not (quiet_food and o.get('eating')) and not o.get('quiet')]
         aggregate['notify_level'] = max((o['level'] for o in phone), default=0)
         aggregate['notify_reason'] = '; '.join(sorted({o['reason'] for o in phone if o['reason']}))
         if not outputs:
