@@ -272,8 +272,24 @@ def outline_gap_mm(cal: StereoCalibration, mask1, mask2, depth_mm) -> float:
     return float(depth_mm * max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])))
 
 
+def _object_evidence_problem(mask1, mask2, score_ok, same_name, single_object_per_view):
+    if not score_ok:
+        return 'object mask not reliable'
+    if not same_name:
+        return 'cameras name different objects'
+    if not single_object_per_view:
+        return 'object association is ambiguous between cameras'
+    for mask in (mask1, mask2):
+        if mask is None or not np.any(mask):
+            return 'object not seen by both cameras'
+        if mask[[0, -1], :].any() or mask[:, [0, -1]].any():
+            return 'object mask touches the image edge'
+    return ''
+
+
 def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_mm, gap_s, hidden1=None, hidden2=None,
-                  max_speed_mm_s=1000., max_gap_s=.05, max_reproj_px=8., mouth_error_mm=15., max_outline_gap_mm=15., score_ok=True, same_name=True) -> dict:
+                  max_speed_mm_s=1000., max_gap_s=.05, max_reproj_px=8., mouth_error_mm=15., max_outline_gap_mm=15.,
+                  score_ok=True, same_name=True, single_object_per_view=True) -> dict:
     """Can the two views prove the object is farther than `near_mm` from the mouth?
 
     verdict 'far'      the object cannot be within near_mm: camera 1's "near" was an overlap
@@ -281,17 +297,16 @@ def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_
             'unknown'  not enough evidence (`reason` says why), so that decision stands too
     Only 'far' may ever argue against an alert. The default allowances are UNTUNED starting values
     without a source: replace them with measured ones (hand speed and mouth error on dev trials).
+    Callers using detector output must supply single_object_per_view, since class names and outlines
+    alone cannot identify which detection in one view corresponds to the other.
     """
     out = dict(verdict='unknown', reason='', hull_mm=math.nan, mouth_reproj_px=math.nan,
                outline_gap_mm=math.nan, gap_ms=float(gap_s) * 1000)
     if not math.isfinite(gap_s) or abs(gap_s) > max_gap_s:
         return {**out, 'reason': 'frames too far apart in time'}
-    if not score_ok:
-        return {**out, 'reason': 'object mask not reliable'}
-    if not same_name:
-        return {**out, 'reason': 'cameras name different objects'}
-    if mask1 is None or mask2 is None or not np.any(mask1) or not np.any(mask2):
-        return {**out, 'reason': 'object not seen by both cameras'}
+    problem = _object_evidence_problem(mask1, mask2, score_ok, same_name, single_object_per_view)
+    if problem:
+        return {**out, 'reason': problem}
     M, err = triangulate(cal, mouth1, mouth2)
     out['mouth_reproj_px'] = err
     if M is None:
@@ -325,7 +340,7 @@ def hand_region(hands, size, grow=.35):
 def rule_out_from_anchor(cal: StereoCalibration, mouth1, anchor_xyz, age_s, mask1, mask2, *, near_mm, gap_s,
                          hidden1=None, hidden2=None, max_speed_mm_s=1000., max_gap_s=.05, max_age_s=.5,
                          head_speed_mm_s=300., mouth_error_mm=15., depth_error_mm=20., max_outline_gap_mm=15.,
-                         head_mm=100., score_ok=True, same_name=True) -> dict:
+                         head_mm=100., score_ok=True, same_name=True, single_object_per_view=True) -> dict:
     """rule_out_near() for when camera 2 has lost the mouth but still sees the whole object.
 
     Camera 1 still gives the direction of the mouth; `anchor_xyz` is the last place both cameras
@@ -339,12 +354,9 @@ def rule_out_from_anchor(cal: StereoCalibration, mouth1, anchor_xyz, age_s, mask
                outline_gap_mm=math.nan, gap_ms=float(gap_s) * 1000)
     if not math.isfinite(gap_s) or abs(gap_s) > max_gap_s:
         return {**out, 'reason': 'frames too far apart in time'}
-    if not score_ok:
-        return {**out, 'reason': 'object mask not reliable'}
-    if not same_name:
-        return {**out, 'reason': 'cameras name different objects'}
-    if mask1 is None or mask2 is None or not np.any(mask1) or not np.any(mask2):
-        return {**out, 'reason': 'object not seen by both cameras'}
+    problem = _object_evidence_problem(mask1, mask2, score_ok, same_name, single_object_per_view)
+    if problem:
+        return {**out, 'reason': problem}
     if anchor_xyz is None or not math.isfinite(age_s) or age_s < 0:
         return {**out, 'reason': 'no earlier 3-D mouth position'}
     if age_s > max_age_s:

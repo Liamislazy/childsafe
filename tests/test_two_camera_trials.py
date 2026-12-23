@@ -14,6 +14,7 @@ import pytest
 
 from childsafe.evaluation import stereo_sim as sim
 from childsafe.evaluation import two_camera as tc
+from childsafe.vision.stereo import MouthCheck
 
 ROOT = Path(__file__).parents[1]
 MOUTH = np.array([0., 0., 900.])
@@ -112,6 +113,55 @@ class Scene:
         self.mouth = [sim.view(cal, MOUTH, cam)[0] for cam in (1, 2)]
 
 
+def stereo_rows(mouths):
+    return [dict(mouth_x=x, mouth_y=y, object_label='pen', mask_reliable=True,
+                 scene_objects=1, assigned_objects=1) for x, y in mouths]
+
+
+@pytest.mark.parametrize('mouth_b_visible', [True, False])
+def test_equal_labels_cannot_veto_when_more_than_one_object_is_detected(mouth_b_visible):
+    scene = Scene(sim.rig(40))
+    checker = MouthCheck(scene.cal, 40)
+    rows = stereo_rows(scene.mouth)
+    near = scene.masks['gan']
+    probe.check_pair(checker, 0., 1, rows, [(mask, ()) for mask in near], 0., scene.mouth[1])
+
+    # Two pens with almost the same silhouette in A. B selects the distant pen.
+    rows[1]['scene_objects'] = 2
+    mouth2 = scene.mouth[1] if mouth_b_visible else (math.nan, math.nan)
+    result = probe.check_pair(checker, .01, 1, rows, [(near[0], ()), (scene.masks['xa'][1], ())], 0., mouth2)
+    verdict = result['both' if mouth_b_visible else 'anchor']
+    assert (verdict['verdict'], verdict['reason']) == ('unknown', 'object association is ambiguous between cameras')
+
+    rows[1]['scene_objects'] = 1
+    far = probe.check_pair(checker, .02, 1, rows, [(mask, ()) for mask in scene.masks['xa']], 0., mouth2)
+    assert far['anchor']['verdict'] == 'far'
+
+
+@pytest.mark.parametrize('mouth_b_visible', [True, False])
+def test_face_occlusion_keeps_the_truncated_end_possible(mouth_b_visible):
+    cal = sim.rig(40)
+    mouths = [sim.view(cal, MOUTH, cam)[0] for cam in (1, 2)]
+    point = MOUTH + [0., 0., -12.]
+    baseline = -cal.R.T @ cal.T / cal.baseline_mm
+    end = point + 300. * baseline
+    mask1 = sim.rod_mask(cal, point, end, 5., 1)
+    whole2 = sim.rod_mask(cal, point, end, 5., 2)
+    mask2 = sim.rod_mask(cal, point + .40 * (end - point), end, 5., 2)
+    y, x = np.nonzero(whole2 & ~mask2)
+    rows = stereo_rows(mouths)
+    checker = MouthCheck(cal, 40)
+    probe.check_pair(checker, 0., 1, rows, [(mask1, ()), (whole2, ())], 0., mouths[1])
+
+    # B's detected face covers the missing part. Face landmarks may still be
+    # present when the pipeline rejects the mouth.
+    rows[1].update(face_ok=True, quality_roi_x0=int(x.min()), quality_roi_x1=int(x.max()) + 1,
+                   quality_roi_y0=int(y.min()) - 20, quality_roi_y1=int(y.max()) + 20)
+    mouth2 = mouths[1] if mouth_b_visible else (math.nan, math.nan)
+    result = probe.check_pair(checker, .01, 1, rows, [(mask1, ()), (mask2, ())], 0., mouth2)
+    assert result['anchor']['verdict'] == 'possible'
+
+
 def run_probe(monkeypatch, tmp_path, scene, argv, keys):
     class Capture:
         def __init__(self, cam): self.cam, self.on = cam, True
@@ -128,7 +178,8 @@ def run_probe(monkeypatch, tmp_path, scene, argv, keys):
             mask, (x, y) = scene.masks[scene.side][self.cam], scene.mouth[self.cam]
             self.geometry_inputs = {1: (mask, [])}
             row = dict(person_id=1, tracked=True, mouth_visible=True, face_width=150., mouth_x=x, mouth_y=y, object_tip_x=x,
-                       object_tip_y=y, mask_reliable=True, object_label='pen', object_conf=.8, d_object=.1)
+                       object_tip_y=y, mask_reliable=True, object_label='pen', object_conf=.8, d_object=.1,
+                       scene_objects=1, assigned_objects=1)
             return None, None, dict(feature_rows=[row], persons=[dict(person_id=1, level=2, reason='non-food object near mouth')])
         def close(self): pass
 
@@ -202,3 +253,31 @@ def test_hidden_mouth_uses_the_anchor_then_refuses_when_it_is_old(monkeypatch, t
     assert (paired[paired.hidden_b == 0].verdict_both == 'far').mean() > .9 and set(hidden.verdict_both) == {'unknown'}
     assert (hidden.verdict_anchor == 'far').any()
     assert hidden.iloc[-1].reason_anchor == 'last 3-D mouth position too old' and hidden.iloc[-1].veto_anchor == 0
+
+
+def test_sheet_prefers_day_23_load_and_sync_with_day_22_fallback(tmp_path):
+    (tmp_path / 'nguong.json').write_text(json.dumps({
+        **tc.template_limits(),
+        'tai': dict(p90_gap_ms_max=200, stale_pct_max=10),
+        'dong_bo': dict(p90_abs_gap_ms_max=50, pair_pct_min=70),
+    }), encoding='utf-8')
+    d22 = tmp_path / '22'
+    d22.mkdir()
+    pd.DataFrame([dict(mode='AB', p90_gap_ms=150, stale_pct=5)]).to_csv(d22 / 'tai.csv', index=False)
+    pd.DataFrame([dict(offset_ms=10, p90_abs_gap_ms=30, pair_pct=80)]).to_csv(d22 / 'dong_bo.csv', index=False)
+    score.main(['sheet', '--root', str(tmp_path)])
+    sheet_path = tmp_path / '27/phieu.md'
+    text = sheet_path.read_text(encoding='utf-8')
+    assert '1. Tải hai luồng' in text and 'p90_gap_ms = 150.0, stale_pct = 5.0 | Đạt |' in text
+    assert 'p90_abs_gap_ms = 30.0, pair_pct = 80.0 | Đạt |' in text
+
+    sheet_path.unlink()
+    d23 = tmp_path / '23'
+    d23.mkdir()
+    pd.DataFrame([dict(mode='AB', p90_gap_ms=250, stale_pct=12)]).to_csv(d23 / 'tai.csv', index=False)
+    pd.DataFrame([dict(offset_ms=12, p90_abs_gap_ms=60, pair_pct=65)]).to_csv(d23 / 'dong_bo.csv', index=False)
+    score.main(['sheet', '--root', str(tmp_path)])
+    text = sheet_path.read_text(encoding='utf-8')
+    assert 'p90_gap_ms = 250.0, stale_pct = 12.0 | Không đạt |' in text
+    assert 'p90_abs_gap_ms = 60.0, pair_pct = 65.0 | Không đạt |' in text
+
