@@ -102,8 +102,11 @@
   .inline { flex-direction: row !important; align-items: center; gap: 6px !important; }
   .hidden { display: none; }
   .err { color: var(--danger); font-size: 13px; margin-top: 8px; }
-  dialog#phoneDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
-                       padding: 20px; max-width: 380px; width: calc(100% - 32px); }
+  dialog#phoneDialog { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--text);
+                       padding: 24px; max-width: 760px; width: calc(100% - 32px); }
+  #phoneDialog h2 { font: 700 32px/1.1 var(--sign); margin: 0 0 14px; }
+  .link { display: grid; grid-template-columns: 320px minmax(0, 1fr); gap: 28px; align-items: center; }
+  @media (max-width: 720px) { .link { grid-template-columns: 1fr; } }
   dialog#phoneDialog::backdrop { background: rgba(0,0,0,.45); }
   dialog#termsDialog { border: 1px solid var(--line); border-radius: 14px; background: var(--panel); color: var(--text);
                        padding: 20px; max-width: 460px; width: calc(100% - 32px); }
@@ -111,14 +114,20 @@
   #termsDialog ul { padding-left: 20px; margin: 8px 0; font-size: 14px; }
   .privacy a, #termsDialog a { color: inherit; text-decoration: underline; }
   #termsDialog .actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin-top: 12px; }
-  #phoneQr { display: block; width: 240px; height: 240px; margin: 12px auto; background: #fff; border-radius: 8px; }
+  #phoneQr { display: block; width: 100%; max-width: 320px; aspect-ratio: 1; margin: 0 auto; background: #fff; border-radius: 4px; }
   #phoneQr.hidden { display: none; }
-  #phoneDialog ol { padding-left: 20px; margin: 8px 0; font-size: 14px; }
-  #phoneState { font-weight: 600; margin: 8px 0; } #phoneState.ok { color: var(--normal); } #phoneState.bad { color: var(--danger); }
-  #phoneAnswer { margin: 0 0 12px; padding: 9px 12px; border: 1px solid var(--line); border-left: 6px solid var(--idle);
-                 border-radius: 2px; background: var(--panel); font-weight: 600; }
-  #phoneAnswer.wait { border-left-color: var(--caution); } #phoneAnswer.ok { border-left-color: var(--normal); }
-  #phoneAnswer.bad { border-left-color: var(--danger); }
+  #phoneSteps { list-style: none; counter-reset: step; padding: 0; margin: 0; font-size: 20px; line-height: 1.35; }
+  #phoneSteps li { counter-increment: step; display: grid; grid-template-columns: 44px 1fr; gap: 12px; align-items: center; padding: 12px;
+                   border-left: 6px solid transparent; color: var(--muted); }
+  #phoneSteps li::before { content: counter(step); width: 40px; height: 40px; border-radius: 50%; border: 2px solid currentColor;
+                           font: 700 22px/36px var(--sign); text-align: center; }
+  #phoneSteps li > * { grid-column: 2; }
+  #phoneSteps li.now { border-left-color: var(--normal); background: var(--chip); color: var(--text); }
+  #phoneSteps li.done::before { content: "✓"; background: var(--normal); border-color: var(--normal); color: #fff; }
+  #phoneState { font-size: 20px; font-weight: 600; margin: 16px 0 8px; padding: 12px 14px; border-left: 8px solid var(--idle); background: var(--chip); }
+  #phoneState.ok { background: var(--normal); border-left-color: rgba(0,0,0,.25); color: #fff; } #phoneState.bad { border-left-color: var(--danger); }
+  #phoneSim { font-size: 17px; } #phoneSim a { color: inherit; }
+  #phoneShare summary { cursor: pointer; color: var(--muted); } #phoneShare p { margin: 8px 0; }
   #phoneBtn .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); margin-left: 6px; }
   #phoneBtn .dot.ok { background: var(--normal); } #phoneBtn .dot.bad { background: var(--danger); }
   /* Simulated alerts for the demo (keyboard shortcuts). Never mistaken for a model result. */
@@ -139,7 +148,7 @@
 <header>
   <h1>ChildSafe — thử cảnh báo camera</h1>
   <a class="btn ghost" href="/play-area">Chuẩn bị góc chơi</a>
-  <button id="phoneBtn" class="btn ghost" type="button">Điện thoại<span class="dot"></span></button>
+  <button id="phoneBtn" class="btn ghost" type="button"><span id="phoneLabel">Liên kết điện thoại</span><span class="dot"></span></button>
   <span class="privacy">Xử lý trên máy này; không ghi video. Chỉ tải ảnh kiểm tra khi bạn bấm.
     <a href="/terms" target="_blank" rel="noopener">Điều khoản sử dụng</a></span>
 </header>
@@ -232,25 +241,32 @@
   </div>
 </dialog>
 
-<dialog id="phoneDialog">
-  <h2 style="margin:0;font-size:18px">Nhận cảnh báo trên điện thoại</h2>
+<dialog id="phoneDialog" aria-labelledby="phoneTitle">
   <div id="phoneOn" class="hidden">
-    <p id="phoneSim" class="hidden">Đang dùng <a target="_blank" rel="noopener">điện thoại giả lập</a>. Mở trang đó rồi bấm <b>Quét mã QR</b>.
-      Điện thoại thật không nhận được cảnh báo ở lần chạy này.</p>
-    <img id="phoneQr" alt="Mã QR ghép điện thoại">
-    <ol id="phoneSteps">
-      <li>Mở camera điện thoại và quét mã này.</li>
-      <li>Mở link bằng <b>Chrome</b>.</li>
-      <li>Bấm <b>Bật thông báo trên điện thoại này</b> rồi cho phép.</li>
-    </ol>
+    <h2 id="phoneTitle">Liên kết điện thoại</h2>
+    <div class="link">
+      <div>
+        <img id="phoneQr" alt="Mã vuông để điện thoại quét">
+        <p id="phoneSim" class="hidden">Đang dùng <a target="_blank" rel="noopener">điện thoại giả lập</a>. Mở trang đó rồi bấm <b>Quét mã QR</b>.
+          Điện thoại thật không nhận được cảnh báo ở lần chạy này.</p>
+      </div>
+      <ol id="phoneSteps">
+        <li><span>Mở <b>máy ảnh</b> điện thoại, đưa vào mã vuông. Bấm vào dòng chữ hiện ra.</span></li>
+        <li><span>Bấm nút to <b>Bật báo động</b>.</span></li>
+        <li><span>Bấm <b>Cho phép</b>.</span></li>
+      </ol>
+    </div>
     <p id="phoneState" role="status"></p>
-    <p class="note">Điện thoại chỉ nhận chữ (mức, lý do, giờ), không nhận hình ảnh. Mỗi điện thoại quét một lần.</p>
+    <details id="phoneShare"><summary>Người dùng điện thoại đang ở xa, hoặc không biết quét mã?</summary>
+      <p>Chép link này rồi gửi qua Zalo. Người nhận chỉ cần bấm vào link. Chỉ gửi cho người nhà, vì ai có link cũng nhận được cảnh báo.</p>
+      <button id="phoneCopy" class="btn ghost" type="button">Chép link</button> <span id="phoneCopied" class="note" role="status"></span></details>
   </div>
   <div id="phoneOff" class="hidden">
+    <h2>Liên kết điện thoại</h2>
     <p class="note">Chưa bật gửi cảnh báo tới điện thoại. Chạy demo kèm <code>--notify-url</code> và biến
       <code>CHILDSAFE_NOTIFY_TOKEN</code> (xem docs/phone_alerts.md), rồi mở lại mục này.</p>
   </div>
-  <form method="dialog" style="text-align:right;margin-top:12px"><button class="btn ghost">Đóng</button></form>
+  <form method="dialog" style="text-align:right;margin-top:12px"><button id="phoneClose" class="btn ghost">Để sau</button></form>
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
@@ -897,26 +913,58 @@ for (const action of ['start','end']) {
 $("sev").oninput = () => $("sevVal").textContent = $("sev").value;
 loadInfo();
 // ---- phone pairing: QR code + live status (polls only while the dialog is open) -----------------
-let phoneTimer = null, phoneQrShown = false;
+// Opens by itself while no phone is linked, and follows the phone step by step until its test notification
+// has come up. docs/phone_alerts.md has the whole path.
+let phoneTimer = null, phoneQrShown = false, phoneLink = '', phoneOffered = false;
+const PHONE_STEPS = {
+  '': [0, 'Đang chờ điện thoại quét mã…'],
+  opened: [1, 'Điện thoại đã mở đúng trang. Giờ bấm nút to “Bật báo động”.'],
+  asking: [2, 'Trên điện thoại, bấm “Cho phép”.'],
+  trying: [3, 'Đang gửi thử một thông báo. Điện thoại sắp rung…'],
+  blocked: [2, 'Điện thoại đang chặn thông báo. Làm theo ba bước trên màn hình điện thoại.', 'bad'],
+  unsupported: [1, 'Trang chưa mở bằng Chrome. Trên điện thoại, bấm nút “Mở bằng Chrome”.', 'bad'],
+  failed: [1, 'Chưa được. Trên điện thoại, bấm “Thử lại”.', 'bad'],
+  done: [3, 'Xong rồi! Điện thoại đã nhận được thông báo thử.', 'ok'],
+};
 async function phoneStatus() {
   let s;
   try { s = await (await fetch('/api/phone', {cache: 'no-store'})).json(); } catch { return; }
-  const dot = document.querySelector('#phoneBtn .dot');
+  const dot = document.querySelector('#phoneBtn .dot'), state = $('phoneState'), dialog = $('phoneDialog');
   $('phoneOn').classList.toggle('hidden', !s.enabled); $('phoneOff').classList.toggle('hidden', !!s.enabled);
-  if (!s.enabled) { dot.className = 'dot'; return; }
+  if (!s.enabled) { dot.className = 'dot'; $('phoneClose').textContent = 'Đóng'; return s; }
   const local = s.url.startsWith('http://127.0.0.1');      // a phone cannot open this address, so no QR code
   $('phoneSim').classList.toggle('hidden', !local); $('phoneSim').querySelector('a').href = s.url + '/sim';
-  $('phoneQr').classList.toggle('hidden', local); $('phoneSteps').classList.toggle('hidden', local);
+  $('phoneQr').classList.toggle('hidden', local); $('phoneShare').classList.toggle('hidden', local);
   if (s.paired && !phoneQrShown) { $('phoneQr').src = '/api/phone/qr.svg?' + Date.now(); phoneQrShown = true; }
-  const state = $('phoneState');
-  if (s.last_error) { state.textContent = 'Chưa kết nối được dịch vụ cảnh báo: ' + s.last_error; state.className = 'bad'; }
-  else if (!s.paired) { state.textContent = 'Đang kết nối dịch vụ cảnh báo… (lần đầu có thể mất khoảng 1 phút)'; state.className = ''; }
-  else if (s.subscribers) { state.textContent = `Đã ghép ${s.subscribers} điện thoại ✓`; state.className = 'ok'; }
-  else { state.textContent = 'Chưa có điện thoại nào. Quét mã để ghép.'; state.className = ''; }
+  phoneLink = s.link;
+  let [at, text, kind = ''] = PHONE_STEPS[s.step] || PHONE_STEPS[''];
+  if (s.last_error) [at, text, kind] = [0, 'Chưa kết nối được dịch vụ cảnh báo: ' + s.last_error, 'bad'];
+  else if (!s.paired) text = 'Đang kết nối dịch vụ cảnh báo… (lần đầu có thể mất khoảng 1 phút)';
+  else if (!s.step && s.subscribers) text = `Đã liên kết ${s.subscribers} điện thoại. Muốn thêm máy nữa thì quét mã này.`;
+  if (state.textContent !== text) state.textContent = text;      // unchanged text must not be read out again
+  state.className = kind;
+  [...$('phoneSteps').children].forEach((li, i) => { li.className = i < at ? 'done' : i === at && !s.last_error ? 'now' : ''; });
+  $('phoneClose').textContent = s.subscribers ? 'Đóng' : 'Để sau';
+  $('phoneLabel').textContent = s.subscribers ? `Điện thoại: ${s.subscribers}` : 'Liên kết điện thoại';
   dot.className = 'dot ' + (s.last_error ? 'bad' : s.subscribers ? 'ok' : '');
+  if (!phoneOffered && s.paired && s.subscribers != null) {
+    phoneOffered = true;
+    if (!s.subscribers && !dialog.open && !$('termsDialog').open && !running && !starting) openPhone();
+  }
+  return s;
 }
-$('phoneBtn').onclick = () => { $('phoneDialog').showModal(); phoneStatus(); clearInterval(phoneTimer); phoneTimer = setInterval(phoneStatus, 3000); };
+function openPhone() {
+  if (!$('phoneDialog').open) $('phoneDialog').showModal();
+  phoneStatus(); clearInterval(phoneTimer); phoneTimer = setInterval(phoneStatus, 1500);
+}
+$('phoneBtn').onclick = openPhone;
 $('phoneDialog').addEventListener('close', () => clearInterval(phoneTimer));
+$('phoneCopy').onclick = async () => {
+  try { await navigator.clipboard.writeText(phoneLink); $('phoneCopied').textContent = 'Đã chép. Mở Zalo và dán vào tin nhắn.'; }
+  catch { $('phoneCopied').textContent = phoneLink; }
+};
+// The service may still be waking up: keep asking until it answers once.
+const phoneWake = setInterval(() => { if (phoneOffered) clearInterval(phoneWake); else phoneStatus().then(s => { if (s && !s.enabled) clearInterval(phoneWake); }); }, 4000);
 phoneStatus();
 // ---- what the phone did with the newest alert ---------------------------------------------------
 async function phoneAnswer() {
@@ -929,7 +977,7 @@ async function phoneAnswer() {
   const again = a.reminders ? ` Đã nhắc lại ${a.reminders} lần.` : '';
   let text, kind;
   if (a.acked_after_s != null) { text = `Phụ huynh trả lời “Tôi đang tới” sau ${seconds(a.acked_after_s)}.`; kind = 'ok'; }
-  else if (!a.reached) { text = 'Chưa có điện thoại nào nhận cảnh báo. Bấm Điện thoại để ghép.'; kind = 'bad'; }
+  else if (!a.reached) { text = 'Chưa có điện thoại nào nhận cảnh báo. Bấm “Liên kết điện thoại”.'; kind = 'bad'; }
   else if (a.seen_after_s != null) { text = `Điện thoại đã hiện cảnh báo sau ${seconds(a.seen_after_s)}. Đang chờ phụ huynh trả lời.` + again; kind = 'wait'; }
   else if (a.age_s < 10) { text = 'Đã gửi cảnh báo, đang chờ điện thoại hiện lên…'; kind = 'wait'; }
   else { text = `Điện thoại chưa hiện cảnh báo sau ${Math.round(a.age_s)} giây. Kiểm tra mạng của điện thoại.` + again; kind = 'bad'; }

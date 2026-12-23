@@ -71,6 +71,7 @@ class PhoneNotifier:
         self.keepalive_s, self.timeout_s = keepalive_s, timeout_s
         self._last_sent = {}               # level -> time of the last alert at that level
         self.pairing_code = ''             # MONITOR_CODE from the service, for the pairing QR
+        self.pairing_step = ''             # where the phone being paired stands ('opened', 'asking', ... 'done')
         self._last_sync = 0.
         self.queue: queue.Queue = queue.Queue(maxsize=20)
         self.status = dict(sent=0, subscribers=None, last_error='', last_sent_t=None)
@@ -164,8 +165,8 @@ class PhoneNotifier:
     def _sync(self):
         """Back up the service's subscriptions locally, or restore them if it has none."""
         self._last_sync = time.monotonic()
-        if not self.pairing_code:
-            self.pairing_code = self._request('GET', '/api/pairing').get('code', '')
+        pairing = self._request('GET', '/api/pairing')
+        self.pairing_code, self.pairing_step = pairing.get('code', ''), pairing.get('step', '')
         remote = self._request('GET', '/api/subscriptions').get('subscriptions', [])
         if remote:
             self.store.parent.mkdir(parents=True, exist_ok=True)

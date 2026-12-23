@@ -43,7 +43,7 @@ laptop <---- đã hiện? đã trả lời? --------- Render <---- "đã hiện"
 | Cùng camera thật | Bấm đúp `demo-phone-test.cmd`, hoặc `web_demo.py --phone-sim` |
 | Riêng phần điện thoại, không cần camera hay model | `.venv\Scripts\python scripts\phone_sim.py --fast` rồi mở `http://127.0.0.1:8010/sim` |
 
-Trên điện thoại giả bấm **Quét mã QR** → **Bật thông báo** → **Cho phép**. Trang có nút làm mất mạng, làm mạng chậm, cho
+Trên điện thoại giả bấm **Quét mã QR** → **Bật báo động** → **Cho phép**. Có nút **Bấm link Zalo** để thử link mở sai ứng dụng. Trang có nút làm mất mạng, làm mạng chậm, cho
 laptop sập, và mở thêm điện thoại cho phụ huynh thứ hai. `--fast` rút ngắn các mốc chờ (nhắc sau 10 giây, mất liên lạc
 sau 12 giây). Khi chạy `--phone-sim`, điện thoại thật đã ghép **không** nhận cảnh báo.
 
@@ -67,7 +67,7 @@ $env:CHILDSAFE_NOTIFY_TOKEN = "<ALERT_TOKEN>"
 ```
 
 Lệnh này lưu URL và token vào `outputs/phone_alerts/settings.json` (git-ignored, không chia sẻ
-file này). Bấm Ctrl-C để tắt. Mở trang, bấm **Điện thoại**, quét QR bằng điện thoại một lần.
+file này). Bấm Ctrl-C để tắt. Mở trang, cửa sổ **Liên kết điện thoại** tự hiện; làm theo mục 3 một lần.
 
 Từ đó, mỗi buổi demo:
 
@@ -103,18 +103,29 @@ Gói miễn phí: máy ngủ sau khoảng 15 phút không có truy cập và m�
 laptop ping 10 phút một lần nên dịch vụ không ngủ, và tự khôi phục danh sách điện thoại nếu
 dịch vụ khởi động lại (bản sao ở `outputs/phone_alerts/subscriptions.json`, không commit).
 
-## 3. Điện thoại
+## 3. Liên kết điện thoại
 
-Cách nhanh: khi demo đang chạy kèm cảnh báo (bước 4), bấm nút **Điện thoại** ở đầu trang demo.
-Hộp thoại hiện mã QR chứa link trang cảnh báo và mã ghép đôi (sau dấu `#`, trình duyệt không gửi
-phần này lên máy chủ). Quét bằng camera điện thoại → mở bằng **Chrome** → **Bật thông báo trên
-điện thoại này** → cho phép. Hộp thoại tự đổi sang “Đã ghép 1 điện thoại ✓”. Laptop tự lấy mã
-ghép đôi từ dịch vụ bằng `ALERT_TOKEN`, nên không cần nhập `MONITOR_CODE` ở đâu khác.
+Làm một lần cho mỗi điện thoại Android. Người dùng chỉ làm ba việc:
 
-Cách thủ công: mở `https://<tên>.onrender.com` bằng Chrome, nhập `MONITOR_CODE`, bật thông báo,
-**Gửi thông báo thử**. Mỗi điện thoại làm một lần.
-Nếu bật tiết kiệm pin, Android có thể làm thông báo đến chậm. iPhone chỉ nhận khi đã “Thêm vào
-Màn hình chính” (iOS 16.4+); chưa thử.
+1. Mở **máy ảnh**, đưa vào mã vuông trên laptop, bấm vào dòng chữ hiện ra.
+2. Bấm nút to **Bật báo động**.
+3. Bấm **Cho phép**.
+
+Điện thoại rung thử một lần rồi hiện "Xong rồi!". Laptop tự mở cửa sổ mã khi chưa có điện thoại nào, và chỉ theo đúng bước
+mà điện thoại đang đứng, để người bên cạnh đọc cho người dùng nghe. Chỉ báo xong khi thông báo thử đã hiện trên máy.
+
+| Tình huống | Điện thoại tự hướng dẫn |
+|---|---|
+| Không biết quét mã, hoặc ở xa | Trên laptop bấm **Chép link**, gửi qua Zalo. Người nhận bấm vào link. |
+| Link mở trong Zalo hoặc Facebook | Hiện nút to **Mở bằng Chrome** |
+| Lỡ bấm "Chặn" | Hiện ba bước bỏ chặn; bật xong thì trang tự chạy tiếp |
+| Mất mạng giữa chừng | Báo mất mạng, có nút **Thử lại** |
+| iPhone | Báo chưa dùng được, đề nghị dùng máy Android |
+
+Ai có link hoặc mã QR cũng nhận được cảnh báo, nên chỉ gửi cho người nhà. Muốn đổi mã thì đổi `MONITOR_CODE` trên Render.
+
+**Chưa thử với người lớn tuổi, và chưa thử trên điện thoại thật** các bước: nút Mở bằng Chrome, link gửi qua Zalo, tên mục trong
+hướng dẫn bỏ chặn (có thể khác giữa các bản Chrome). Nếu bật tiết kiệm pin, Android có thể làm thông báo đến chậm.
 
 ## 4. Chạy demo có gửi cảnh báo
 

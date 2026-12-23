@@ -24,7 +24,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-from fastapi import HTTPException
+from fastapi import HTTPException, Request
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from pydantic import BaseModel
 from requests import Response
@@ -65,6 +65,7 @@ class SimPhone:
     def __init__(self, number: int):
         self.number, self.online, self.delay_s = number, True, 0.
         self.server_key, self.waiting, self.lock = '', [], threading.Lock()
+        self.screen = 0            # counts the pages opened as this phone; only the newest one gets messages
 
     def subscribe(self, server_key: str) -> dict:
         """What the browser's pushManager.subscribe() returns. A new key pair, as in a browser."""
@@ -239,19 +240,23 @@ def create_sim(port: int, with_laptop: bool = True, keys: dict | None = None):
         return {'ok': True}
 
     @app.get('/sim/phone/{number}/stream')
-    async def sim_stream(number: int):
+    async def sim_stream(number: int, request: Request):
         p = phone(number)
+        p.screen += 1
+        mine = p.screen
 
         async def messages():
             quiet = 0
             yield ': connected\n\n'
-            while True:                      # the server cancels this when the page closes
+            while p.screen == mine and not await request.is_disconnected():
                 for message in p.receive():
                     yield 'data: ' + json.dumps(message, ensure_ascii=False) + '\n\n'
                 await asyncio.sleep(.05)
                 quiet += 1
                 if quiet % 100 == 0:
                     yield ': still here\n\n'
+            if p.screen != mine:             # two tabs of one phone would each get half of the messages
+                yield 'event: replaced\ndata: 1\n\n'
         return StreamingResponse(messages(), media_type='text/event-stream', headers=service.NO_CACHE)
 
     @app.post('/sim/laptop/{action}')

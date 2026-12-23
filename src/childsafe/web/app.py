@@ -473,8 +473,9 @@ def create_app(demo: Demo) -> FastAPI:
         notifier = getattr(demo, 'notifier', None)
         if notifier is None:
             return JSONResponse({'enabled': False}, headers={'Cache-Control': 'no-store'})
-        await run_in_threadpool(notifier.refresh)
+        await run_in_threadpool(notifier.refresh, 1.)
         return JSONResponse({'enabled': True, 'url': notifier.url, 'paired': bool(notifier.pairing_code),
+                             'step': getattr(notifier, 'pairing_step', ''), 'link': notifier.pairing_url(),
                              'subscribers': notifier.status['subscribers'], 'sent': notifier.status['sent'],
                              'last_error': notifier.status['last_error']}, headers={'Cache-Control': 'no-store'})
 
