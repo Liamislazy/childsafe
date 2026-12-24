@@ -308,6 +308,27 @@ def test_default_config_keeps_opt_in_breakthrough_flags_off():
     assert cfg['landmarks']['head_recovery'] is False
     assert cfg['runtime']['two_camera_policy'] == 'or'
     assert cfg['detector']['roi_upper_body_fallback'] is False
+    assert cfg['rules']['cusum_enabled'] is False
+    assert cfg['calibration']['conformal_gate'] is None
+
+
+def test_stereo_failover_policy_vetoes_confirmed_2d_overlap_in_web_demo(demo, monkeypatch):
+    demo.cfg['runtime']['two_camera_policy'] = 'stereo_failover'
+    heard, real = [], demo._alert
+    monkeypatch.setattr(demo, '_alert', lambda out, t: heard.append(out['level']) or real(out, t))
+    page = Page(demo)
+    # Mock distance returning confirmed stereo_both='far' with verified 3-D support
+    demo.distance = type('FarStereo', (), {
+        '__call__': lambda self, *a: dict(cm=18.0, at_least_cm=15.0, waiting='', problem='',
+                                          stereo_both=dict(verdict='far', hull_mm=150.0, support_3d=True, reason='')),
+        'reset': lambda self: None,
+    })()
+    states = [page.snap(KNIFE, SAFE).json() for _ in range(12)]
+    last = states[-1]
+    assert last['views'][0]['level'] == 2
+    assert last['overall']['level'] == 0 and last['overall']['vetoed_2d_overlap'] is True
+    assert last['notify'] is False and heard[-1] == 0
+    page.post('/api/camera/end', params=dict(token=page.token))
 
 
 def test_failover_policy_blocks_cam2_only_alert_when_cam1_judges_and_rescues_when_cam1_empty(demo, monkeypatch):

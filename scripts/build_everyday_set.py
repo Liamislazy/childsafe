@@ -220,9 +220,13 @@ def few_authors(d, extra=150, seed=0):
 
 def plan():
     from evaluate_memory import halves
-    low = pd.read_csv(OI / 'lowspec/labels.csv')
-    second = halves(low.author.to_numpy(), low.label.to_numpy()) == 1
-    old_authors = set(low.author[second])
+    low_file = OI / 'lowspec/labels.csv'
+    if low_file.is_file():
+        low = pd.read_csv(low_file)
+        second = halves(low.author.to_numpy(), low.label.to_numpy()) == 1
+        old_authors = set(low.author[second])
+    else:
+        low, second, old_authors = None, None, set()
 
     c, is_val = coco()
     c, coco_test = c[~is_val], c[is_val]
@@ -235,10 +239,13 @@ def plan():
     dev = open_images('validation')
     dev = limit(size(few_authors(dev[~dev.author.isin(old_authors | set(test.author))]), 48), score, lambda n: 1000 if n in words('Knife, Kitchen knife, Fork, Spoon, Scissors, Pen') else 60)
     dev_coco = limit(size(c[c.image.isin(held)], 40), {**dict.fromkeys(CAPS, 150), 'other': 700}, lambda n: 1000 if n in SHARP + ('spoon', 'pen') else 30)
-    # Rows of the old score, as they were labelled then.
-    low['object'] = low.label.map({'bottle': 'other', 'cell phone': 'other', 'toothbrush': 'other'}).fillna(low.label)
-    old = low[second].assign(name=lambda d: d.label, image=lambda d: 'oi_' + d.image, photo='', long=np.nan,
-                             url=lambda d: 'https://open-images-dataset.s3.amazonaws.com/validation/' + d.image.str[3:] + '.jpg')
+    # Rows of the old score, as they were labelled then (empty on fresh cloud VMs without lowspec/).
+    if low is not None:
+        low['object'] = low.label.map({'bottle': 'other', 'cell phone': 'other', 'toothbrush': 'other'}).fillna(low.label)
+        old = low[second].assign(name=lambda d: d.label, image=lambda d: 'oi_' + d.image, photo='', long=np.nan,
+                                 url=lambda d: 'https://open-images-dataset.s3.amazonaws.com/validation/' + d.image.str[3:] + '.jpg')
+    else:
+        old = pd.DataFrame(columns=['image', 'name', 'object', 'x0', 'y0', 'x1', 'y1', 'long', 'author', 'photo', 'url'])
     train_oi = open_images('train')
     closed = set(test.author) | set(dev.author) | old_authors
     photos = set(test.photo) | set(dev.photo) | set(coco_test.photo) - {''}

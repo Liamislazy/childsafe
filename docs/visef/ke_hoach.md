@@ -2,7 +2,7 @@
 
 Bản làm việc đồng bộ ngày 23/12/2026 theo Google Doc [ChildSafe: kế hoạch cải thiện dự án (ViSEF)](https://docs.google.com/document/d/1KBe2hJ4o4_eLKEp-fOihZ06cSh7WDvQlcPvhiVgkr2E/edit) (cập nhật 21–22/12/2026). Nhóm quyết định phương pháp, trực tiếp thực hiện nghiên cứu và ghi phạm vi hỗ trợ AI vào nhật ký.
 
-**Kết thúc nghiên cứu chậm nhất 09/01/2027.** Công văn 7292/BGDĐT-GDPT quy định đơn vị dự thi gửi hồ sơ về Bộ muộn nhất **15/01/2027.** Nhóm dự kiến chốt kết quả **08/01** và bàn giao trường **12/01**, hoặc sớm hơn nếu trường có hạn nội bộ.
+**Kết thúc nghiên cứu chậm nhất 09/01/2027 (KHÔNG tiếp tục nghiên cứu/cải tiến sau hạn nộp).** Công văn 7292/BGDĐT-GDPT quy định đơn vị dự thi gửi hồ sơ về Bộ muộn nhất **15/01/2027.** Theo quy chế thi, hồ sơ đã nộp là bản nghiên cứu cố định cho vòng thi trực tiếp; vì vậy toàn bộ nâng cấp phần mềm, mô hình GPU và đối chứng trên `dev` phải hoàn thành và khóa chậm nhất **03/01/2027**, thu test độc lập **04–06/01**, chốt kết quả **08/01** và bàn giao trường **12/01** (hoặc sớm hơn nếu trường có hạn nội bộ).
 
 **Ngày 27/12**, Khoa và Lâm chọn phương án dựa trên số đo. Trước đó chỉ làm bản thử tối thiểu để kiểm tra tải, đồng bộ và khả năng phân biệt vật gần thật với vật chồng lên miệng trên ảnh.
 
@@ -188,13 +188,11 @@ Mỗi lượt dùng một đầu mô hình hoặc một người lớn đủ th�
 - Quyết định ngày 27/12: ___
 - Tệp minh chứng: ___ · Khoa xác nhận: ___ · Lâm xác nhận: ___
 
-## 5. Hạng mục hoãn sau đợt nộp
+## 5. Phạm vi loại trừ (không đưa vào bản dự thi ViSEF 2026–2027)
 
-- Nhóm có thể tiếp tục cải thiện sản phẩm sau khi nộp. Lưu bản đã nộp và ghi phiên bản, ngày cùng nội dung thay đổi khi tiếp tục phát triển. Khi giới thiệu phiên bản mới, ghi rõ phần cải thiện sau nộp và số liệu thuộc phiên bản nào.
-- Huấn luyện lại detector với SAM, bỏ phiếu tên vật và phân tuổi.
-- **Học chuyển động bất thường (H7)**, làm sau 15/01 để so sánh, không thay hệ thống. Câu hỏi: mô hình học cử động bình thường có bắt thêm sự kiện mà bộ dò bỏ sót không, và báo nhầm có tăng không?
-  - Trước khi làm, hỏi lại thầy: ý thầy là thay phần nhận diện vật hay thêm mô hình cử động? Trẻ nhỏ hay đưa đồ lên miệng, nên cần thống nhất cái gì được tính là bình thường.
-  - Đặc trưng lấy từ số liệu đã có: khoảng cách tay–miệng, tốc độ tay, thời gian tay ở gần miệng. Train Isolation Forest chỉ trên đoạn âm tính rõ nhãn của dev.
-  - So ba cách trên cùng dev: chỉ luật hiện tại, chỉ bất thường, và kết hợp. Bất thường đứng một mình chỉ báo vàng; đỏ vẫn cần nhận ra vật. **Xong khi** có bảng recall và FA/giờ cho ba cách. Không giúp được thì vẫn ghi lại như một phát hiện.
-- Camera IP gắn trần, camera chiều sâu, VLM, SAHI và mở rộng ứng dụng.
-- Phạm vi thử nghiệm của ChildSafe giới hạn ở mô hình và người lớn đã đủ thủ tục.
+Do **ViSEF không cho phép tiếp tục nghiên cứu hay thay đổi kỹ thuật sau hạn nộp hồ sơ 15/01/2027**, các hạng mục chưa đủ thời gian kiểm chứng độc lập trước **03/01/2027** được **loại khỏi phạm vi bản dự thi** và chỉ ghi nhận ở mục *Hướng phát triển tương lai* trong báo cáo:
+
+- Huấn luyện lại detector với SAM, bỏ phiếu tên vật mở rộng ngoài phạm vi khóa 03/01 và phân tuổi tự động trên trẻ thật.
+- Học chuyển động bất thường bằng Isolation Forest (H7) khi chưa có tập dev đủ lớn.
+- Camera IP gắn trần, camera chiều sâu RGB-D, robot tự hành, VLM, SAHI và ứng dụng di động độc lập.
+- Mọi thử nghiệm của ChildSafe trong đề tài ViSEF 2026–2027 giới hạn nghiêm ngặt ở mô hình và người lớn tự nguyện đã có phiếu đồng ý bằng văn bản; không thử trên trẻ em và không tiếp tục chỉnh sửa thuật toán sau khi nộp hồ sơ.

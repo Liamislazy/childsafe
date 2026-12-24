@@ -193,7 +193,7 @@ class RuntimeDemo(Demo):
         self.slots = {}
         if getattr(self, 'escalation', None) is not None:
             self.escalation.reset()
-        for part in (getattr(self, 'second', None), getattr(self, 'distance', None)):
+        for part in (getattr(self, 'second', None), getattr(self, 'distance', None), getattr(self, '_fusion', None)):
             if part is not None:
                 part.reset()
 
@@ -308,37 +308,75 @@ class RuntimeDemo(Demo):
                 scene2, _, out2 = other.result()
                 out2['decode_s'] = decode_s
                 parts.append((frames[1],scene2,out2))
+            distance = None
             try:
                 with (session_epoch.publication() if session_epoch is not None else nullcontext()):
                     self.prev_frame_t = t
                     views = [self._describe(rgb,scene,out,frame_gap,*stamp,view=view)
                              for view,(rgb,scene,out) in zip((self,self.second),parts)]
+                    if self.distance is not None and len(parts) == 2 and not any(v['expired'] for v in views):
+                        try:
+                            distance = self.distance(t, [out for _,_,out in parts],
+                                [self.pipeline.geometry_inputs,self.second.pipeline.geometry_inputs],
+                                [(v['width'],v['height']) for v in views], gap_s)
+                        except Exception as exc:         # shown next to the alerts, so it must never stop them
+                            distance = {'cm':None,'at_least_cm':None,'problem':f'Không đo được cm ({type(exc).__name__}).'}
                     policy = self.cfg.get('runtime', {}).get('two_camera_policy', 'or')
-                    overall = together(views, policy=policy)
-                    if policy == 'failover':
-                        chosen = parts[overall['lead']][2]
+                    if policy == 'stereo_failover' and len(views) == 2:
+                        from childsafe.vision.multiview_fusion import MultiViewFusionEngine, ViewReading
+                        fusion = getattr(self, '_fusion', None)
+                        if fusion is None:
+                            fusion = self._fusion = MultiViewFusionEngine(policy='stereo_failover', confirm_frames=2)
+                        def _fw(out):
+                            return max((float(r['face_width']) for r in out.get('feature_rows', [])
+                                        if r.get('face_width') is not None and math.isfinite(float(r['face_width']))),
+                                       default=0.)
+                        vr = [ViewReading(i, v['level'], parts[i][2].get('reason', ''), v['observation'],
+                                          _fw(parts[i][2]), v['green'])
+                              for i, v in enumerate(views)]
+                        fused = fusion.step(t, vr[0], vr[1], (distance or {}).get('stereo_both'))
+                        lead_v = views[fused['lead']]
+                        overall = dict(
+                            lead=fused['lead'],
+                            conclusive=fused['level'] > 0 or lead_v['observation'] != 'unobservable',
+                            level=fused['level'],
+                            level_name=LEVEL_NAMES.get(fused['level'], lead_v['level_name']),
+                            reason=fused['reason'] if fused['vetoed_2d_overlap'] else lead_v['reason'],
+                            green=fused['level'] == 0 and lead_v['observation'] == 'observable',
+                            observation=fused['observation'],
+                            caregiver_action=caregiver_action(fused['level'], fused['observation'],
+                                                              fused['level'] == 0 and lead_v['observation'] == 'observable'),
+                            vetoed_2d_overlap=fused['vetoed_2d_overlap'],
+                            stereo_confirmed_far=fused['stereo_confirmed_far'],
+                        )
+                        if fused['vetoed_2d_overlap']:
+                            chosen = dict(parts[fused['lead']][2], level=0, notify_level=0, notify=False, reason=fused['reason'])
+                        else:
+                            chosen = parts[fused['lead']][2]
                     else:
-                        chosen = max((out for _,_,out in parts), key=lambda out: out.get('notify_level', out['level']))
+                        overall = together(views, policy='failover' if policy == 'failover' else 'or')
+                        if policy == 'failover':
+                            chosen = parts[overall['lead']][2]
+                        else:
+                            chosen = max((out for _,_,out in parts), key=lambda out: out.get('notify_level', out['level']))
                     escalation, trouble = self._alert(chosen, t)
             except FrameRejected:
                 for pipeline in (self.pipeline, self.second.pipeline):
                     pipeline.reset(pipeline.session_id)
                 raise
             views[0]['limitations'] += trouble
-            notify_flag = views[overall['lead']]['notify'] if policy == 'failover' else any(v['notify'] for v in views)
+            if policy == 'stereo_failover':
+                notify_flag = False if overall.get('vetoed_2d_overlap') else views[overall['lead']]['notify']
+            elif policy == 'failover':
+                notify_flag = views[overall['lead']]['notify']
+            else:
+                notify_flag = any(v['notify'] for v in views)
             result = {'t':t,'runtime_session_id':self.pipeline.session_id,'views':views,'overall':overall,
                       'escalated':escalation.active,'escalate_after_s':escalation.after_s,
                       'camera2_error':type(failure).__name__ if failure is not None else '',
                       'notify':notify_flag,'expired':all(v['expired'] for v in views),
-                      'distance':None,'frame_gap_ms':round(frame_gap*1000,1),'max_gap_ms':views[0]['max_gap_ms'],
+                      'distance':distance,'frame_gap_ms':round(frame_gap*1000,1),'max_gap_ms':views[0]['max_gap_ms'],
                       'ms':round((time.perf_counter()-start)*1000,1)}
-            if self.distance is not None and len(parts) == 2 and not any(v['expired'] for v in views):
-                try:
-                    result['distance'] = self.distance(t, [out for _,_,out in parts],
-                        [self.pipeline.geometry_inputs,self.second.pipeline.geometry_inputs],
-                        [(v['width'],v['height']) for v in views], gap_s)
-                except Exception as exc:         # shown next to the alerts, so it must never stop them
-                    result['distance'] = {'cm':None,'at_least_cm':None,'problem':f'Không đo được cm ({type(exc).__name__}).'}
             return result
 
     def _publish_frame(self,rgb,scene,out,t,frame_gap,sequence,capture_t,clock_uncertainty_s):

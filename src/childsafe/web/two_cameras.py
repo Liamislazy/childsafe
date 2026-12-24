@@ -194,7 +194,9 @@ class MouthDistance:
         ids = tuple((row or {}).get('person_id') for row in rows)
         rows, seen = zip(*(unmirror(row, given.get(row['person_id'], (None, ())) if row else (None, ()), size[0])
                            for row, given, size in zip(rows, inputs, sizes)))
-        r = check_pair(check, t, ids, rows, seen, gap_s, point(rows[1], 'mouth'))['anchor']
+        pair = check_pair(check, t, ids, rows, seen, gap_s, point(rows[1], 'mouth'))
+        r = pair['anchor']
+        both = pair['both']
         tip = mouth_object_distance(check.cal, point(rows[0], 'mouth'), point(rows[1], 'mouth'),
                                     point(rows[0], 'object_tip'), point(rows[1], 'object_tip'), self.MAX_REPROJ_PX)
         if math.isfinite(tip['stereo_mouth_reproj_px']):
@@ -208,5 +210,12 @@ class MouthDistance:
             near, far = [], False
             problem = (f'Hai camera không khớp với lần hiệu chuẩn "{self.name}" ({self.made}). '
                        'Thử đổi chỗ camera 1 và camera 2; nếu đã xê dịch camera thì hiệu chuẩn lại.')
+        stereo_both = dict(
+            verdict='unknown' if problem else both['verdict'],
+            hull_mm=both['hull_mm'],
+            support_3d=bool(both.get('support_3d', True)),
+            reason=problem or both['reason'],
+        )
         return dict(cm=round(median(near) / 10, 1) if near else None, at_least_cm=round(r['hull_mm'] / 10, 1) if far else None,
-                    waiting=WHY_NOT.get(r['reason'], 'chưa đủ dữ liệu') if not near and not far else '', problem=problem)
+                    waiting=WHY_NOT.get(r['reason'], 'chưa đủ dữ liệu') if not near and not far else '', problem=problem,
+                    stereo_both=stereo_both)

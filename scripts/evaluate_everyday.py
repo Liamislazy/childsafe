@@ -288,6 +288,8 @@ def main():
         for net, clf in nets.items():
             rows = crops[folders[net]]
             rows = rows[rows.part == part]
+            if not len(rows):
+                continue
             names, who = rows.object.to_numpy(), rows.author.fillna(rows.image).to_numpy()
             sharp, harmless, cutlery = np.isin(names, SHARP), ~np.isin(names, DANGEROUS), np.isin(names, SHARP + ('spoon',))
             answers = ask({net: clf}, rows, folders[net], part)

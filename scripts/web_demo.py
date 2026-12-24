@@ -54,8 +54,12 @@ def main():
                     help="most people tracked at once (1-10; default from config: 6). More people cost more time per frame")
     ap.add_argument("--no-age-filter", action="store_true",
                     help="alert for everyone, adults included (demos and tests where an adult acts out a child)")
-    ap.add_argument("--two-cam-policy", choices=["or", "failover"], default=None,
-                    help="two-camera fusion policy: 'or' (default) or 'failover' (camera 2 takes over when cam 1 is unobservable)")
+    ap.add_argument("--two-cam-policy", choices=["or", "failover", "stereo_failover"], default=None,
+                    help="two-camera fusion policy: 'or' (default), 'failover', or 'stereo_failover' (failover + 3-D stereo veto)")
+    ap.add_argument("--cusum", action="store_true",
+                    help="opt-in continuous-time CUSUM + mouth-aperture sequential hazard detector")
+    ap.add_argument("--conformal-gate", default=None,
+                    help="opt-in path to calibrated object-level PAC conformal_gate.json")
     ap.add_argument("--head-recovery", action="store_true",
                     help="opt-in upper-head CLAHE + roll face recovery for high-angle / dim-light scenes")
     ap.add_argument("--upper-body-roi", action="store_true",
@@ -93,6 +97,12 @@ def main():
         cfg.setdefault('age_group', {})['enabled'] = False
     if args.two_cam_policy is not None:
         cfg.setdefault('runtime', {})['two_camera_policy'] = args.two_cam_policy
+    if args.cusum:
+        cfg.setdefault('rules', {})['cusum_enabled'] = True
+    if args.conformal_gate:
+        if not Path(args.conformal_gate).is_file():
+            raise SystemExit(f'--conformal-gate file not found: {args.conformal_gate}')
+        cfg.setdefault('calibration', {})['conformal_gate'] = str(Path(args.conformal_gate).resolve())
     if args.head_recovery:
         cfg.setdefault('landmarks', {})['head_recovery'] = True
     if args.upper_body_roi:
