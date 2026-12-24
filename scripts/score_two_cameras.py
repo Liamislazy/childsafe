@@ -109,8 +109,13 @@ def sheet(a):
         m['tai'] = dict(p90_gap_ms=tc.worst(ab, 'p90_gap_ms'), stale_pct=tc.worst(ab, 'stale_pct'))
     if sync is not None:
         measured = pd.to_numeric(sync['offset_ms'], errors='coerce').notna().all()
-        m['dong_bo'] = dict(p90_abs_gap_ms=tc.worst(sync, 'p90_abs_gap_ms') if measured else math.nan,
-                            pair_pct=tc.worst(sync, 'pair_pct', largest=False))
+        sync_row = dict(p90_abs_gap_ms=tc.worst(sync, 'p90_abs_gap_ms') if measured else math.nan,
+                        pair_pct=tc.worst(sync, 'pair_pct', largest=False))
+        if 'raw_p90_abs_gap_ms' in sync.columns and measured:
+            sync_row['_raw_p90_ms'] = tc.worst(sync, 'raw_p90_abs_gap_ms')
+        if 'rejected_pct' in sync.columns:
+            sync_row['_rejected_pct'] = tc.worst(sync, 'rejected_pct')
+        m['dong_bo'] = sync_row
     if cal is not None:
         if a.layout:
             cal = cal[cal['layout'] == a.layout]
@@ -118,13 +123,24 @@ def sheet(a):
             raise SystemExit(f"several layouts measured ({', '.join(sorted(cal['layout'].unique()))}): choose one with --layout")
         m['hieu_chuan'] = dict(px=tc.worst(cal, 'reproj_px'), mm=tc.worst(cal, 'error_mm'))
     if pair is not None:
-        m['gan_xa'] = dict(pairs_correct=pair[v]['pairs_correct'], near_vetoed=pair[v]['near_vetoed'], _of=pair['pairs'])
+        pv = pair[v]
+        gan_xa = dict(pairs_correct=pv['pairs_correct'], near_vetoed=pv['near_vetoed'], _of=pair['pairs'])
+        if 'pairs_discriminated' in pv:
+            gan_xa['_discriminated'] = pv['pairs_discriminated']
+            gan_xa['_unknown_near'] = pv['pairs_unknown_near']
+        m['gan_xa'] = gan_xa
     if fault is not None:
         m['loi'] = {'pass': int(fault[f'pass_{v}'].sum()) if (fault['measured'] >= 1).all() else math.nan}
     if event is not None:
         e = event['nguy_hiem']
-        m['b_mat_mieng'] = dict(opportunities=e['opportunities'], danger_lost=e[v]['danger_lost'],
-                                net_false_fixed=e[v]['false_fixed'] - e[v]['false_new'])
+        delta = e.get('anchor_delta')
+        if delta is not None:
+            m['b_mat_mieng'] = dict(opportunities=e['opportunities'], danger_lost=delta['extra_danger_lost'],
+                                    net_false_fixed=delta['net_extra_false_fixed'],
+                                    _both_net_fixed=e['both']['false_fixed'] - e['both']['false_new'])
+        else:
+            m['b_mat_mieng'] = dict(opportunities=e['opportunities'], danger_lost=e[v]['danger_lost'],
+                                    net_false_fixed=e[v]['false_fixed'] - e[v]['false_new'])
         m['do_tre'] = dict(added_ms_p90=e[v]['added_ms_p90'])
     names = dict(tai='1. Tải hai luồng', dong_bo='2. Đồng bộ', hieu_chuan='3. Hiệu chuẩn', gan_xa='4. Gần–xa trên giá',
                  loi='5. Xử lý thiếu bằng chứng', b_mat_mieng='6. Giá trị khi B mất miệng', do_tre='7. Độ trễ tăng thêm')
@@ -156,7 +172,7 @@ def main(argv=None):
     s = sub.add_parser('events'); s.set_defaults(run=events)
     s.add_argument('--out', type=Path, required=True); s.add_argument('--tol-s', type=float, default=.5)
     s = sub.add_parser('sheet'); s.set_defaults(run=sheet)
-    s.add_argument('--root', type=Path, default=Path('outputs')); s.add_argument('--variant', choices=tc.VARIANTS, default='anchor')
+    s.add_argument('--root', type=Path, default=Path('outputs')); s.add_argument('--variant', choices=tc.VARIANTS, default='both')
     s.add_argument('--layout')
     a = ap.parse_args(argv)
     a.run(a)

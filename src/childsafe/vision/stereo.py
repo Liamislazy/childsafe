@@ -272,6 +272,106 @@ def outline_gap_mm(cal: StereoCalibration, mask1, mask2, depth_mm) -> float:
     return float(depth_mm * max(abs(ends[0][0] - ends[1][0]), abs(ends[0][1] - ends[1][1])))
 
 
+def essential_matrix(cal: StereoCalibration) -> np.ndarray:
+    """Calibrated essential matrix E = [T]_x R relating undistorted rays from cam 1 to cam 2."""
+    tx, ty, tz = np.asarray(cal.T, float).reshape(3)
+    skew = np.array([[0., -tz, ty], [tz, 0., -tx], [-ty, tx, 0.]], dtype=float)
+    return skew @ np.asarray(cal.R, float)
+
+
+def _sample_mask_pixels(mask, max_points: int = 96) -> np.ndarray:
+    ys, xs = np.nonzero(mask)
+    if not len(xs):
+        return np.empty((0, 2), dtype=np.float64)
+    if len(xs) > max_points:
+        idx = np.linspace(0, len(xs) - 1, max_points, dtype=int)
+        xs, ys = xs[idx], ys[idx]
+    return np.column_stack([xs.astype(np.float64), ys.astype(np.float64)])
+
+
+def has_3d_support(cal: StereoCalibration, mask1, mask2, *, min_depth_mm: float = 120.,
+                   max_depth_mm: float = 5000., max_reproj_px: float = 12., max_samples: int = 80) -> dict:
+    """Verify that mask1 and mask2 share at least one physically valid 3-D point in front of both cameras.
+
+    Fixes the empty-hull loophole: if two cameras detected two DIFFERENT physical objects whose rays
+    never intersect in front of both cameras, hull_distance() around the mouth finds no intersection
+    and returns inf -> false 'far'. Requiring verified 3-D support blocks mismatched-object false vetoes.
+    """
+    pts1 = _sample_mask_pixels(mask1, max_samples)
+    pts2 = _sample_mask_pixels(mask2, max_samples)
+    if not len(pts1) or not len(pts2):
+        return dict(supported=False, best_reproj_px=math.nan, depth_mm=math.nan)
+    n1 = cv2.undistortPoints(pts1.reshape(-1, 1, 2), cal.K1, cal.D1).reshape(-1, 2)
+    n2 = cv2.undistortPoints(pts2.reshape(-1, 1, 2), cal.K2, cal.D2).reshape(-1, 2)
+    h1 = np.column_stack([n1, np.ones(len(n1))])
+    h2 = np.column_stack([n2, np.ones(len(n2))])
+    E = essential_matrix(cal)
+    # Epipolar line in normalized cam-2 coordinates for each point in mask1: l2 = E x1
+    l2 = h1 @ E.T                                                       # (N1, 3)
+    denom = np.hypot(l2[:, 0], l2[:, 1]).clip(min=1e-12)[:, None]
+    # Normalized perpendicular distance from each mask2 point to each cam-1 epipolar line
+    dist_norm = np.abs(l2 @ h2.T) / denom                               # (N1, N2)
+    focal = float(max(cal.K2[0, 0], cal.K2[1, 1]))
+    dist_px = dist_norm * focal
+    # Pick top candidate pairs with smallest epipolar error and verify positive-depth triangulation
+    flat_order = np.argsort(dist_px.ravel())[:24]
+    best_err, best_depth = math.inf, math.nan
+    n2_len = len(pts2)
+    for flat in flat_order:
+        i, j = divmod(int(flat), n2_len)
+        if dist_px[i, j] > max_reproj_px * 2.0 and math.isfinite(best_err):
+            break
+        X, err = triangulate(cal, pts1[i], pts2[j])
+        if X is None or not math.isfinite(err):
+            continue
+        z1 = float(X[2])
+        z2 = float((np.asarray(cal.R, float) @ X + np.asarray(cal.T, float).reshape(3))[2])
+        if min_depth_mm <= z1 <= max_depth_mm and min_depth_mm <= z2 <= max_depth_mm:
+            if err < best_err:
+                best_err, best_depth = err, z1
+                if best_err <= max_reproj_px:
+                    return dict(supported=True, best_reproj_px=float(best_err), depth_mm=float(best_depth))
+    return dict(supported=bool(best_err <= max_reproj_px),
+                best_reproj_px=float(best_err) if math.isfinite(best_err) else math.nan,
+                depth_mm=float(best_depth) if math.isfinite(best_depth) else math.nan)
+
+
+def epipolar_axis_alignment(cal: StereoCalibration, mask2, ref_point_cam1=None) -> float:
+    """|cos(theta)| in [0, 1] between mask2's principal axis and the local epipolar line in cam 2.
+
+    Slender tips clipped along the epipolar direction (alignment -> 1) are invisible to outline_gap_mm().
+    Returns 0.0 when the mask is roughly isotropic (aspect ratio < 1.8) or too small.
+    """
+    pts = _sample_mask_pixels(mask2, 256)
+    if len(pts) < 6:
+        return 0.0
+    centered = pts - pts.mean(0, keepdims=True)
+    cov = (centered.T @ centered) / max(1, len(pts) - 1)
+    eigvals, eigvecs = np.linalg.eigh(cov)
+    if eigvals[1] <= 1e-6 or math.sqrt(eigvals[1] / max(eigvals[0], 1e-6)) < 1.8:
+        return 0.0
+    axis = eigvecs[:, 1]
+    axis = axis / max(float(np.linalg.norm(axis)), 1e-12)
+    # Epipolar direction in camera 2: line connecting epipole e2 = K2 * T to mask centroid
+    c2 = pts.mean(0)
+    T = np.asarray(cal.T, float).reshape(3)
+    if ref_point_cam1 is not None and all(math.isfinite(v) for v in ref_point_cam1):
+        n1 = _normalise(cal.K1, cal.D1, ref_point_cam1)
+        l2 = essential_matrix(cal) @ np.array([n1[0], n1[1], 1.0])
+        # Convert normalized line a*xn + b*yn + c = 0 direction (-b, a) to pixel direction
+        epi_dir = np.array([-l2[1] * cal.K2[0, 0], l2[0] * cal.K2[1, 1]], dtype=float)
+    elif abs(T[2]) > 1e-6:
+        e2 = (cal.K2 @ T)[:2] / (cal.K2 @ T)[2]
+        epi_dir = c2 - e2
+    else:
+        epi_dir = np.array([cal.K2[0, 0] * T[0], cal.K2[1, 1] * T[1]], dtype=float)
+    norm = float(np.linalg.norm(epi_dir))
+    if norm < 1e-9:
+        return 0.0
+    epi_dir /= norm
+    return float(min(1.0, abs(float(np.dot(axis, epi_dir)))))
+
+
 def _object_evidence_problem(mask1, mask2, score_ok, same_name, single_object_per_view):
     if not score_ok:
         return 'object mask not reliable'
@@ -289,7 +389,8 @@ def _object_evidence_problem(mask1, mask2, score_ok, same_name, single_object_pe
 
 def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_mm, gap_s, hidden1=None, hidden2=None,
                   max_speed_mm_s=1000., max_gap_s=.05, max_reproj_px=8., mouth_error_mm=15., max_outline_gap_mm=15.,
-                  score_ok=True, same_name=True, single_object_per_view=True) -> dict:
+                  score_ok=True, same_name=True, single_object_per_view=True,
+                  verify_3d_support=False, tip_uncertainty_mm=0.) -> dict:
     """Can the two views prove the object is farther than `near_mm` from the mouth?
 
     verdict 'far'      the object cannot be within near_mm: camera 1's "near" was an overlap
@@ -299,6 +400,10 @@ def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_
     without a source: replace them with measured ones (hand speed and mouth error on dev trials).
     Callers using detector output must supply single_object_per_view, since class names and outlines
     alone cannot identify which detection in one view corresponds to the other.
+    When `verify_3d_support=True`, requires a valid positive-depth 3-D intersection between mask1 and
+    mask2 before allowing 'far' (blocking mismatched-object empty hulls). When `tip_uncertainty_mm > 0`,
+    inflates the safety boundary proportionally to the mask's alignment with the epipolar direction
+    to protect against epipolar-parallel slender tip truncation.
     """
     out = dict(verdict='unknown', reason='', hull_mm=math.nan, mouth_reproj_px=math.nan,
                outline_gap_mm=math.nan, gap_ms=float(gap_s) * 1000)
@@ -317,10 +422,17 @@ def rule_out_near(cal: StereoCalibration, mouth1, mouth2, mask1, mask2, *, near_
     out['outline_gap_mm'] = outline_gap_mm(cal, mask1, mask2, float(np.linalg.norm(M)))
     if not out['outline_gap_mm'] <= max_outline_gap_mm + motion:
         return {**out, 'reason': 'the two masks are not the same whole object'}
-    need = near_mm + mouth_error_mm
+    if verify_3d_support:
+        sup = has_3d_support(cal, mask1, mask2, max_reproj_px=max(max_reproj_px, 10.0))
+        out['support_3d'] = sup['supported']
+        out['support_reproj_px'] = sup['best_reproj_px']
+        if not sup['supported']:
+            return {**out, 'reason': 'the two masks have no valid 3-D intersection'}
+    tip_pad = float(tip_uncertainty_mm) * epipolar_axis_alignment(cal, mask2, mouth1) if tip_uncertainty_mm > 0 else 0.0
+    need = near_mm + mouth_error_mm + tip_pad
     d = hull_distance(cal, M, mask1, mask2, max_mm=max(200., need + 60.), hidden1=hidden1, hidden2=hidden2,
                       motion_mm=motion)
-    return {**out, 'hull_mm': d, 'verdict': 'far' if d > need else 'possible'}
+    return {**out, 'hull_mm': d, 'tip_pad_mm': round(tip_pad, 1), 'verdict': 'far' if d > need else 'possible'}
 
 
 def hand_region(hands, size, grow=.35):

@@ -66,6 +66,15 @@ def _own(detector,rgb,box,t,cfg,lm,deadline):
     def inside(points):
         return box[0]<=points[:,0].mean()<=box[2] and box[1]<=points[:,1].mean()<=box[3]
     if lm.face is not None and not inside(lm.face): lm.face=None
+    lm.head_recovery_attempted=False; lm.head_recovery_found=False; lm.head_recovery_angle=0.
+    if lm.face is None and cfg.get('head_recovery', False):
+        from childsafe.vision.head_recovery import recover_face_in_person_box
+        face, meta = recover_face_in_person_box(detector, rgb, box, t, cfg, deadline)
+        lm.head_recovery_attempted = bool(meta.get('attempted', False))
+        lm.head_recovery_angle = float(meta.get('angle', 0.0))
+        if face is not None:
+            lm.face = face
+            lm.head_recovery_found = True
     owned=[i for i,hand in enumerate(lm.hands) if inside(hand)]
     lm.hands=[lm.hands[i] for i in owned]
     if hasattr(lm,'handedness'):

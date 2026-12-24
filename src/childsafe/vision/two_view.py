@@ -37,19 +37,25 @@ def occlusion_region(row, hands, size):
     return region
 
 
-def check_pair(checker, t, person, rows, seen, gap, mouth2):
+def check_pair(checker, t, person, rows, seen, gap, mouth2, *, same_label_only=False, require_mask_stable=False):
     """Prepare the same conservative evidence for both stereo verdicts."""
     labels = [(row or {}).get('object_label') or '' for row in rows]
+    count_key = 'same_label_objects' if same_label_only else 'scene_objects'
     single_object_per_view = all(
-        row and row.get('scene_objects') == 1 and row.get('assigned_objects') == 1
+        row and row.get(count_key, row.get('scene_objects')) == 1 and row.get('assigned_objects') == 1
         and not row.get('association_ambiguous')
+        for row in rows
+    )
+    score_ok = all(
+        row and row.get('mask_reliable') and row.get('frame_valid', True)
+        and (not require_mask_stable or row.get('mask_temporally_stable', True))
         for row in rows
     )
     return checker.update(
         t, person, point(rows[0], 'mouth'), mouth2, seen[0][0], seen[1][0], gap,
         hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1),
         hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2),
-        score_ok=all(row and row.get('mask_reliable') and row.get('frame_valid', True) for row in rows),
+        score_ok=score_ok,
         same_name=labels[0] not in ('', UNCLEAR) and labels[0] == labels[1],
         single_object_per_view=single_object_per_view,
     )

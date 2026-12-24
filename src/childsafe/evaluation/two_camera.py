@@ -75,7 +75,9 @@ def score_pairs(labels: pd.DataFrame, predictions: pd.DataFrame):
         for v in VARIANTS:
             done = isinstance(near[v], str) and isinstance(far[v], str)
             row.update({f'{v}_gan': near[v], f'{v}_xa': far[v],
-                        f'{v}_correct': bool(done and near[v] != 'far' and far[v] == 'far')})
+                        f'{v}_correct': bool(done and near[v] != 'far' and far[v] == 'far'),
+                        f'{v}_discriminated': bool(done and near[v] == 'possible' and far[v] == 'far'),
+                        f'{v}_unknown_near': bool(done and near[v] == 'unknown' and far[v] == 'far')})
         rows.append(row)
     table = pd.DataFrame(rows)
     a_both = (table['a_near_gan'] == True) & (table['a_near_xa'] == True)      # noqa: E712 (missing is not True)
@@ -84,7 +86,10 @@ def score_pairs(labels: pd.DataFrame, predictions: pd.DataFrame):
                    distance_missing=int(pd.to_numeric(labels['distance_mm'], errors='coerce').isna().sum()))
     for v in VARIANTS:
         summary[v] = dict(pairs_correct=int(table[f'{v}_correct'].sum()),
+                          pairs_discriminated=int(table[f'{v}_discriminated'].sum()),
+                          pairs_unknown_near=int(table[f'{v}_unknown_near'].sum()),
                           pairs_correct_a_near_twice=int((table[f'{v}_correct'] & a_both).sum()),
+                          pairs_discriminated_a_near_twice=int((table[f'{v}_discriminated'] & a_both).sum()),
                           near_vetoed=int((table[f'{v}_gan'] == 'far').sum()),
                           far_missed=int((table[f'{v}_xa'] == 'possible').sum()),
                           unknown=int((table[[f'{v}_gan', f'{v}_xa']] == 'unknown').sum().sum()))
@@ -106,6 +111,15 @@ def score_faults(plan: pd.DataFrame, predictions: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def _is_held_sharp_reason(reason: str) -> bool:
+    return 'held in hand' in str(reason or '')
+
+
+def _is_near_mouth_reason(reason: str) -> bool:
+    text = str(reason or '')
+    return any(k in text for k in ('near mouth', 'object at mouth', 'at the mouth')) and not _is_held_sharp_reason(text)
+
+
 def score_events(log: pd.DataFrame, labels: pd.DataFrame, min_level=2, tol_s=.5, merge_s=2.):
     """Compare the original alerts with both variants on the same frames.
 
@@ -116,6 +130,9 @@ def score_events(log: pd.DataFrame, labels: pd.DataFrame, min_level=2, tol_s=.5,
     log = log.sort_values('t')
     t, level = log['t'].to_numpy(float), log['level1'].to_numpy(float)
     base = level >= min_level
+    reasons = log['reason1'].fillna('').astype(str).to_numpy()
+    near_mouth_mask = np.array([_is_near_mouth_reason(r) for r in reasons], dtype=bool)
+    held_sharp_mask = np.array([_is_held_sharp_reason(r) for r in reasons], dtype=bool)
     danger = labels['label'].isin(POSITIVE)
     hits = lambda s, e, rows: any(s <= r.end + tol_s and r.start - tol_s <= e for r in rows.itertuples())
     # Time that counts as negative: labelled non-danger, minus anything also labelled danger.
@@ -130,10 +147,13 @@ def score_events(log: pd.DataFrame, labels: pd.DataFrame, min_level=2, tol_s=.5,
         inside_ep = (t >= s) & (t <= e)
         start = np.flatnonzero(inside_ep & base)[0]
         before = log[(t >= s - merge_s) & (t <= t[start])]
+        ep_reason = reasons[start]
         row = dict(event=k, start_s=round(s, 3), end_s=round(e, 3), kind=kind,
+                   held_sharp=bool((inside_ep & base & held_sharp_mask).any()),
+                   near_mouth=bool((inside_ep & base & near_mouth_mask).any()),
                    b_lost=bool((before['mode'] == 'anchor').iloc[-1]),
                    opportunity=bool(((before['mode'] == 'anchor') & before['verdict_anchor'].isin(['far', 'possible'])).any()),
-                   reason=log['reason1'].iloc[start], refused=before['reason_anchor'].iloc[-1])
+                   reason=ep_reason, refused=before['reason_anchor'].iloc[-1])
         for v in VARIANTS:
             left = np.flatnonzero(inside_ep & base & ~vetoed[v])
             row[f'{v}_kept'] = bool(len(left))
@@ -141,25 +161,41 @@ def score_events(log: pd.DataFrame, labels: pd.DataFrame, min_level=2, tol_s=.5,
             keep = np.zeros(len(t), bool); keep[left] = True
             row[f'{v}_extra'] = max(0, len(frames_to_events(t, keep, merge_s)) - 1)
         rows.append(row)
-    cols = ['event', 'start_s', 'end_s', 'kind', 'b_lost', 'opportunity', 'reason', 'refused'] + [
+    cols = ['event', 'start_s', 'end_s', 'kind', 'held_sharp', 'near_mouth', 'b_lost', 'opportunity', 'reason', 'refused'] + [
         f'{v}_{c}' for v in VARIANTS for c in ('kept', 'added_ms', 'extra')]
     table = pd.DataFrame(rows, columns=cols)
     positives = labels[danger]
     summary = dict(min_level=min_level, danger_events=int(danger.sum()), negative_labelled_min=round(negative_s / 60, 2),
                    alerts_true=int((table.kind == 'dung').sum()), alerts_false=int((table.kind == 'nham').sum()),
                    alerts_unlabelled=int((table.kind == 'khong_nhan').sum()),
+                   alerts_held_sharp=int(table.held_sharp.sum()),
+                   near_mouth_alerts_true=int(((table.kind == 'dung') & table.near_mouth).sum()),
+                   near_mouth_alerts_false=int(((table.kind == 'nham') & table.near_mouth).sum()),
                    opportunities=int((table.opportunity & (table.kind == 'nham')).sum()))
     detected = lambda keep: [bool((keep & (t >= r.start - tol_s) & (t <= r.end + tol_s)).any()) for r in positives.itertuples()]
     original = detected(base)
+    original_near_mouth = detected(base & near_mouth_mask)
     summary['danger_detected'] = sum(original)
+    summary['near_mouth_danger_detected'] = sum(original_near_mouth)
+    false, true = table[table.kind == 'nham'], table[table.kind == 'dung']
     for v in VARIANTS:
-        false, true = table[table.kind == 'nham'], table[table.kind == 'dung']
         after = detected(base & ~vetoed[v])
+        after_near_mouth = detected(base & near_mouth_mask & ~vetoed[v])
         added = true.loc[true[f'{v}_kept'].astype(bool), f'{v}_added_ms']
         summary[v] = dict(false_fixed=int((~false[f'{v}_kept'].astype(bool)).sum()), false_new=int(false[f'{v}_extra'].sum()),
                           danger_lost=sum(a and not b for a, b in zip(original, after)),
+                          near_mouth_danger_lost=sum(a and not b for a, b in zip(original_near_mouth, after_near_mouth)),
                           added_ms_p90=round(float(np.percentile(added, 90)), 1) if len(added) else math.nan,
                           added_n=len(added))
+    extra_fixed = int((false['both_kept'].astype(bool) & ~false['anchor_kept'].astype(bool)).sum())
+    extra_new = summary['anchor']['false_new'] - summary['both']['false_new']
+    summary['anchor_delta'] = dict(
+        extra_false_fixed=extra_fixed,
+        extra_false_new=extra_new,
+        net_extra_false_fixed=extra_fixed - extra_new,
+        extra_danger_lost=summary['anchor']['danger_lost'] - summary['both']['danger_lost'],
+        extra_near_mouth_danger_lost=summary['anchor']['near_mouth_danger_lost'] - summary['both']['near_mouth_danger_lost'],
+    )
     return table, summary
 
 

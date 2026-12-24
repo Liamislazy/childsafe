@@ -252,8 +252,12 @@ class FramePipeline:
             # No hand found: a fist around an object at the mouth often hides the hand, which is
             # exactly when the small object needs the zoomed pass. Crop around the mouth instead.
             mouth_only = not lm.hands
+            upper_body_fallback = False
             if mouth_only and (lm.face is None or not dc.get('roi_mouth_without_hand', True)):
-                continue
+                if dc.get('roi_upper_body_fallback', False):
+                    upper_body_fallback = True
+                else:
+                    continue
             # A full-frame mask already resolves the held object: do not repeat
             # segmentation just to obtain a second view of the same visible pixels.
             if dc.get('roi_skip_resolved', True) and not hasattr(self.detector, 'supplemental'):
@@ -286,7 +290,12 @@ class FramePipeline:
                 cursor=cursors.get(track.person_id,0)
                 hands=[hands[order[cursor%len(order)]]]
                 cursors[track.person_id]=cursor+1; self._roi_hand_cursors=cursors
-            if mouth_only:
+            if upper_body_fallback:
+                px0, py0, px1, py1 = track.box
+                pw, ph = max(1., px1 - px0), max(1., py1 - py0)
+                cx, cy = 0.5 * (px0 + px1), py0 + 0.32 * ph
+                side = max(pw, 0.60 * ph) * dc.get('roi_upper_body_scale', 1.15)
+            elif mouth_only:
                 from childsafe.vision.geometry import face_measures
                 fm = face_measures(lm.face)
                 (cx, cy), side = fm['mouth'], fm['face_width'] * dc.get('roi_mouth_scale', 2.5)
@@ -668,6 +677,7 @@ class FramePipeline:
             if f['mask_reliable'] and not f['mask_temporally_stable']:
                 f['quality_reasons'].append('object mask not temporally stable')
             f['object_present'] = obj is not None
+            f['same_label_objects'] = sum(1 for d in scene.objects if d.label == obj.label) if obj is not None else 0
             f['object_detector_source'] = obj.source if obj is not None else ''
             f.setdefault('evidence_source', 'mask' if f.get('proximity_evidence') else '')
             d_object = (f['object_d_relative'] if f.get('proximity_evidence')
