@@ -32,8 +32,16 @@ def _dist2d(a, b):
 def face_measures(face: np.ndarray) -> dict:
     mouth = face[MOUTH, :2].mean(0)
     left_eye, right_eye = face[LEFT_EYE, :2].mean(0), face[RIGHT_EYE, :2].mean(0)
-    return {"mouth": mouth, "face_width": _dist2d(face[FACE_LEFT], face[FACE_RIGHT]),
-            "inter_eye": _dist2d(left_eye, right_eye)}
+    fw = _dist2d(face[FACE_LEFT], face[FACE_RIGHT])
+    lip_gap = _dist2d(face[MOUTH[0]], face[MOUTH[1]])        # inner upper lip (13) to inner lower lip (14)
+    mouth_w = _dist2d(face[MOUTH[2]], face[MOUTH[3]])        # mouth corners (78 to 308)
+    return {
+        "mouth": mouth,
+        "face_width": fw,
+        "inter_eye": _dist2d(left_eye, right_eye),
+        "mouth_aperture": lip_gap / max(mouth_w, 1e-6),
+        "mouth_open_fw": lip_gap / max(fw, 1e-6),
+    }
 
 
 def hand_to_point(hand: np.ndarray, point: np.ndarray) -> float:
@@ -53,11 +61,13 @@ class GeometryExtractor:
     def __call__(self, lm: FrameLandmarks) -> dict:
         nan = float("nan")
         f = {c: nan for c in FEATURE_COLUMNS}
-        f.update(t=lm.t, face_ok=int(lm.face is not None), hand_ok=int(bool(lm.hands)), n_hands=len(lm.hands))
+        f.update(t=lm.t, face_ok=int(lm.face is not None), hand_ok=int(bool(lm.hands)), n_hands=len(lm.hands),
+                 mouth_aperture=nan, mouth_open_fw=nan)
         if lm.face is not None:
             fm = face_measures(lm.face)
             f.update(mouth_x=float(fm["mouth"][0]), mouth_y=float(fm["mouth"][1]),
-                     face_width=fm["face_width"], inter_eye=fm["inter_eye"])
+                     face_width=fm["face_width"], inter_eye=fm["inter_eye"],
+                     mouth_aperture=fm["mouth_aperture"], mouth_open_fw=fm["mouth_open_fw"])
             self.last_mouth, self.last_face_width = fm["mouth"], fm["face_width"]
         if lm.hands:
             if lm.face is not None:

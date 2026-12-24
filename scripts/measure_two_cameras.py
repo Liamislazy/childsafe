@@ -87,21 +87,46 @@ def run(cams, pipes, seconds, args):
             s.close()
 
 
-def pair_stats(ta, taken, tb, offset_s, max_gap_s):
-    """Pair each processed A frame with a B frame that had arrived when A was taken, one to one."""
+def pair_stats(ta, taken, tb, offset_s, max_gap_s, tb_proc=None, tb_finished=None):
+    """Pair each processed A frame with a B frame that had arrived when A was taken, one to one.
+
+    Also reports the unfiltered nearest-frame gap (`raw_p90_abs_gap_ms`) and `rejected_pct` so the
+    p90 gap after the `max_gap_s` filter cannot hide high rejection or drift. When processed B
+    timestamps are given, reports how often a processed B frame exists within `max_gap_s` and its
+    finish delay relative to A's arrival time.
+    """
     from childsafe.runtime.source import FramePacket
     buf = PairBuffer(max_gap_s, offset_s, size=12)
-    waiting, gaps = iter(sorted(tb)), []
+    b_all = np.asarray(sorted(tb), float)
+    waiting, gaps, raw_gaps = iter(b_all.tolist()), [], []
     b = next(waiting, None)
     for t, now in zip(ta, taken):
         while b is not None and b <= now:
             buf.add(FramePacket(True, b, 1))
             b = next(waiting, None)
+        if len(b_all):
+            avail = b_all[b_all <= now]
+            if len(avail):
+                raw_gaps.append(float(np.min(np.abs(avail - offset_s - t))))
         match, gap = buf.match(FramePacket(True, t, 1))
         if match is not None:
             gaps.append(gap)
+    pair_pct = round(100 * len(gaps) / max(1, len(ta)), 1)
     p90 = round(float(np.percentile(np.abs(gaps), 90)) * 1000, 1) if gaps else ''
-    return dict(a_frames=len(ta), pairs=len(gaps), pair_pct=round(100 * len(gaps) / max(1, len(ta)), 1), p90_abs_gap_ms=p90)
+    raw_p90 = round(float(np.percentile(raw_gaps, 90)) * 1000, 1) if raw_gaps else ''
+    out = dict(a_frames=len(ta), pairs=len(gaps), pair_pct=pair_pct,
+               rejected_pct=round(100 * (len(ta) - len(gaps)) / max(1, len(ta)), 1),
+               p90_abs_gap_ms=p90, raw_p90_abs_gap_ms=raw_p90)
+    if tb_proc is not None and tb_finished is not None and len(tb_proc):
+        bp, bf = np.asarray(tb_proc, float), np.asarray(tb_finished, float)
+        delays = []
+        for t in ta:
+            idx = int(np.argmin(np.abs(bp - offset_s - t)))
+            if abs(bp[idx] - offset_s - t) <= max_gap_s:
+                delays.append(max(0., float(bf[idx] - t)))
+        out['b_processed_pair_pct'] = round(100 * len(delays) / max(1, len(ta)), 1)
+        out['b_ready_delay_p90_ms'] = round(float(np.percentile(delays, 90)) * 1000, 1) if delays else ''
+    return out
 
 
 def write(path, rows):
@@ -134,7 +159,16 @@ def main():
     cfg['age_group']['enabled'] = False
     stale = cfg['runtime']['stale_frame_s']
     cams = {'A': args.cam_a, 'B': args.cam_b}
-    pipes = {n: FramePipeline(cfg, args.ckpt) for n in cams}
+    first = FramePipeline(cfg, args.ckpt)
+    if hasattr(first, 'detector') and hasattr(first, 'classifier'):
+        from childsafe.web.two_cameras import share_networks
+        share_networks(first)
+        second = FramePipeline(cfg, None, detector=first.detector, classifier=first.classifier)
+        second.provenance = first.provenance
+        second.missed_objects = getattr(first, 'missed_objects', None)
+    else:
+        second = FramePipeline(cfg, args.ckpt)
+    pipes = {'A': first, 'B': second}
     load, sync = [], []
     try:
         blank = np.zeros((args.height, args.width, 3), np.uint8)
@@ -157,7 +191,8 @@ def main():
                     offset, corr = estimate_offset(a.times, a.light, b.times, b.light)
                     ok = np.isfinite(offset)
                     sync.append(dict(repeat=rep, offset_ms=round(offset * 1000, 1) if ok else '', light_corr=round(corr, 3),
-                                     **pair_stats(rec['A'][0], rec['A'][4], b.times, offset if ok else 0., args.max_gap_ms / 1000),
+                                     **pair_stats(rec['A'][0], rec['A'][4], b.times, offset if ok else 0.,
+                                                  args.max_gap_ms / 1000, rec['B'][0], rec['B'][1]),
                                      note='' if ok else 'offset not measured: gaps ignore camera delay'))
                     print(sync[-1])
     finally:

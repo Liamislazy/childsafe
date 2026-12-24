@@ -33,8 +33,9 @@ from childsafe.vision.two_view import check_pair, main_person, point
 
 FIELDS = ['t', 'clock', 'trial', 'attempt', 'hidden_b', 'gap_ms', 'near1', 'level1', 'reason1', 'mode', 'anchor_age_s',
           'verdict_both', 'reason_both', 'hull_both_mm', 'veto_both', 'verdict_anchor', 'reason_anchor', 'hull_anchor_mm',
-          'veto_anchor', 'mouth_reproj_px', 'outline_gap_mm', 'tip_match_mm', 'd2d_cam1', 'd2d_cam2', 'label1', 'label2',
-          'conf1', 'conf2', 'check_ms', 'pair_ms']
+          'veto_anchor', 'verdict_both_same_label', 'reason_both_same_label', 'verdict_anchor_same_label',
+          'reason_anchor_same_label', 'b_mask_stable', 'b_done_ms', 'mouth_reproj_px', 'outline_gap_mm', 'tip_match_mm',
+          'd2d_cam1', 'd2d_cam2', 'label1', 'label2', 'conf1', 'conf2', 'check_ms', 'pair_ms']
 NO_B = dict(verdict='unknown', reason='no camera 2 frame in time', hull_mm=math.nan, mouth_reproj_px=math.nan,
             outline_gap_mm=math.nan)
 
@@ -79,12 +80,22 @@ def main():
     cal = StereoCalibration.load(args.calibration)
     cfg = load_config()
     cfg['age_group']['enabled'] = False          # an adult acts out the scene
-    pipes = [FramePipeline(cfg, args.ckpt), FramePipeline(cfg, args.ckpt)]
+    first = FramePipeline(cfg, args.ckpt)
+    if hasattr(first, 'detector') and hasattr(first, 'classifier'):
+        from childsafe.web.two_cameras import share_networks
+        share_networks(first)
+        second = FramePipeline(cfg, None, detector=first.detector, classifier=first.classifier)
+        second.provenance = first.provenance
+        second.missed_objects = getattr(first, 'missed_objects', None)
+    else:
+        second = FramePipeline(cfg, args.ckpt)
+    pipes = [first, second]
     sources = [VideoSource(args.cam1, *cal.size1).start(), VideoSource(args.cam2, *cal.size2).start()]
     buffer = PairBuffer(args.max_gap_ms / 1000, args.offset_ms / 1000)
     publish = sources[1].slot.publish                 # camera 2: keep a few recent frames to choose from
     sources[1].slot.publish = lambda packet: (buffer.add(packet), publish(packet))
     checker = MouthCheck(cal, args.near_mm, max_gap_s=args.max_gap_ms / 1000, max_age_s=args.max_age_s, head_mm=args.head_mm)
+    checker_same_label = MouthCheck(cal, args.near_mm, max_gap_s=args.max_gap_ms / 1000, max_age_s=args.max_age_s, head_mm=args.head_mm)
     writer, log = None, None
     if args.log:
         args.log.parent.mkdir(parents=True, exist_ok=True)
@@ -118,6 +129,7 @@ def main():
                     raise SystemExit(f'camera {i + 1} gives {p.frame.shape[1]}x{p.frame.shape[0]}, calibrated at {size}: recalibrate')
             frames = [p.frame.copy() for p in packets]
             outs = [pipe.process(cv2.cvtColor(p.frame, cv2.COLOR_BGR2RGB), p.received_t)[2] for pipe, p in zip(pipes, packets)]
+            b_done_ms = round((time.perf_counter() - a.received_t) * 1000, 1) if b is not None else math.nan
             row1 = main_person(outs[0])
             row2 = None if b is None else main_person(outs[1]) or main_person(outs[1], need_mouth=False)
             rows = [row1, row2]
@@ -126,10 +138,12 @@ def main():
             check = time.perf_counter()
             if b is None:
                 r = dict(both=NO_B, anchor=NO_B, mode='', anchor_age_s=math.nan)
+                r_same = r
             else:
                 seen = [pipe.geometry_inputs.get(row['person_id'], (None, ())) if row else (None, ()) for pipe, row in zip(pipes, rows)]
                 person = (a.session_id, b.session_id, (row1 or {}).get('person_id'), (row2 or {}).get('person_id'))
                 r = check_pair(checker, a.received_t, person, rows, seen, gap, mouth2)
+                r_same = check_pair(checker_same_label, a.received_t, person, rows, seen, gap, mouth2, same_label_only=True)
             done = time.perf_counter()
             level, why = alert_of(outs[0], row1)
             veto = {v: int(level > 0 and about_near_object(why) and r[v]['verdict'] == 'far') for v in ('both', 'anchor')}
@@ -155,6 +169,10 @@ def main():
                     **{f'{k}_{v}': r[v][k] for v in ('both', 'anchor') for k in ('verdict', 'reason')},
                     hull_both_mm=r['both']['hull_mm'], hull_anchor_mm=r['anchor']['hull_mm'],
                     veto_both=veto['both'], veto_anchor=veto['anchor'],
+                    verdict_both_same_label=r_same['both']['verdict'], reason_both_same_label=r_same['both']['reason'],
+                    verdict_anchor_same_label=r_same['anchor']['verdict'], reason_anchor_same_label=r_same['anchor']['reason'],
+                    b_mask_stable=int(bool((row2 or {}).get('mask_temporally_stable', False))),
+                    b_done_ms=b_done_ms,
                     mouth_reproj_px=r['both']['mouth_reproj_px'], outline_gap_mm=r['anchor']['outline_gap_mm'],
                     tip_match_mm=tip['stereo_d_mm'], d2d_cam1=d2d[0], d2d_cam2=d2d[1], label1=labels[0], label2=labels[1],
                     conf1=(row1 or {}).get('object_conf'), conf2=(row2 or {}).get('object_conf'),

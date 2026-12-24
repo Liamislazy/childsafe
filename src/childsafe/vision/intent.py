@@ -85,8 +85,14 @@ class IntentFilter:
         return self._cache[key]
 
     @torch.no_grad()
-    def step(self, position, dt):
-        """position: (batch, 2) from the mouth in face widths, nan when unseen. dt: seconds since the last call."""
+    def step(self, position, dt, mouth_aperture=None):
+        """position: (batch, 2) from the mouth in face widths, nan when unseen. dt: seconds since the last call.
+
+        Optional `mouth_aperture` (lip vertical gap / mouth corner width, Quinlan & Culham 2015):
+        when finite, adds a Bayesian physiological likelihood update favoring mouth-directed reach modes
+        when the mouth opens (> 0.20) and gently favoring decoy goals (ear/cheek/hair) when the mouth
+        stays tightly closed (< 0.08).
+        """
         z = torch.as_tensor(np.asarray(position, float) if not torch.is_tensor(position) else position, **self.kind)
         z = z.reshape(self.batch, 2)
         seen = torch.isfinite(z).all(1)
@@ -107,6 +113,18 @@ class IntentFilter:
             gain = cov[..., :, 0] / spread[..., None]
             # Student-t style tails: one bad landmark cannot rule out every explanation but one
             log = torch.log(w.clamp_min(1e-30)) - torch.log(spread) - 3 * torch.log1p((error ** 2).sum(-1) / spread / 4)
+            if mouth_aperture is not None:
+                ap = torch.as_tensor(np.asarray(mouth_aperture, float) if not torch.is_tensor(mouth_aperture)
+                                     else mouth_aperture, **self.kind).reshape(self.batch)
+                ap_ok = torch.isfinite(ap)
+                if bool(ap_ok.any()):
+                    ap_clean = torch.nan_to_num(ap, nan=0.14)
+                    # Smooth log-likelihood shift on mouth-goal modes (2 : 2 + n_times)
+                    open_boost = torch.clamp((ap_clean - 0.18) / 0.15, 0.0, 1.0) * 1.4
+                    closed_pen = torch.clamp((0.09 - ap_clean) / 0.09, 0.0, 1.0) * 0.45
+                    llr = torch.where(ap_ok, open_boost - closed_pen, torch.zeros_like(ap_clean))
+                    log = log.clone()
+                    log[:, :, 2:2 + self.n_times] = log[:, :, 2:2 + self.n_times] + llr[None, :, None]
             hit = seen[:, None]
             self.weight = torch.where(hit, torch.softmax(log, -1), w)
             hit = hit[..., None, None]

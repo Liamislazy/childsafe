@@ -83,9 +83,13 @@ def test_events_count_fixed_delayed_lost_and_unlabelled_separately():
                            dict(start=34.9, end=39, label='unsafe_mouthing')])
     table, s = tc.score_events(log, labels)
     assert (s['alerts_true'], s['alerts_false'], s['alerts_unlabelled']) == (2, 2, 1)
-    assert s['both'] == dict(false_fixed=0, false_new=0, danger_lost=0, added_ms_p90=0., added_n=2)
+    assert s['both']['false_fixed'] == 0 and s['both']['false_new'] == 0 and s['both']['danger_lost'] == 0
+    assert s['both']['added_ms_p90'] == 0. and s['both']['added_n'] == 2
+    assert s['both']['near_mouth_danger_lost'] == 0
     assert s['anchor']['false_fixed'] == 1 and s['anchor']['danger_lost'] == 1 and s['danger_detected'] == 2
     assert s['anchor']['added_ms_p90'] == pytest.approx(300, abs=1) and s['anchor']['added_n'] == 1
+    assert s['anchor_delta'] == dict(extra_false_fixed=1, extra_false_new=0, net_extra_false_fixed=1,
+                                     extra_danger_lost=1, extra_near_mouth_danger_lost=1)
     assert s['opportunities'] == 2 and s['negative_labelled_min'] == pytest.approx(20 / 60, abs=.01)
 
 
@@ -229,7 +233,7 @@ def test_near_far_chain_from_probe_to_sheet(monkeypatch, tmp_path):
     (tmp_path / 'nguong.json').write_text(json.dumps(limits), encoding='utf-8')
     score.main(['sheet', '--root', str(tmp_path)])
     sheet = (tmp_path / '27/phieu.md').read_text(encoding='utf-8')
-    assert 'near_vetoed = 0, _of = 2 | Đạt |' in sheet and '| — | Chưa đo |' in sheet
+    assert 'pairs_correct = 2, near_vetoed = 0, _of = 2, _discriminated = 2, _unknown_near = 0 | Đạt |' in sheet and '| — | Chưa đo |' in sheet
     assert 'Cảnh báo' in sheet                              # the level was written after the measurement
 
 
@@ -280,4 +284,111 @@ def test_sheet_prefers_day_23_load_and_sync_with_day_22_fallback(tmp_path):
     text = sheet_path.read_text(encoding='utf-8')
     assert 'p90_gap_ms = 250.0, stale_pct = 12.0 | Không đạt |' in text
     assert 'p90_abs_gap_ms = 60.0, pair_pct = 65.0 | Không đạt |' in text
+
+
+def test_anchor_criterion_scores_incremental_delta_over_both(tmp_path):
+    """If both fixes 2 false alarms and anchor adds 0 on the B-lost episode, criterion 6 must not pass."""
+    t = np.arange(0, 40, .1)
+    level = np.zeros(len(t))
+    veto_both, veto_anchor = np.zeros(len(t), int), np.zeros(len(t), int)
+    mode = np.full(len(t), 'both', dtype=object)
+    verdict_anchor = np.full(len(t), 'far', dtype=object)
+    span = lambda a, b: (t >= a - 1e-9) & (t < b - 1e-9)
+    for a, b in ((5, 7), (15, 17), (25, 27)):
+        level[span(a, b)] = 2
+    veto_both[span(5, 7)] = veto_anchor[span(5, 7)] = 1
+    veto_both[span(15, 17)] = veto_anchor[span(15, 17)] = 1
+    mode[span(23.5, 27.5)] = 'anchor'
+    verdict_anchor[span(23.5, 27.5)] = 'possible'
+    log = pd.DataFrame(dict(t=t, level1=level, veto_both=veto_both, veto_anchor=veto_anchor,
+                            mode=mode, verdict_anchor=verdict_anchor,
+                            reason1='non-food object near mouth', reason_anchor=''))
+    labels = pd.DataFrame([dict(start=0, end=35, label='eating')])
+    _, summary = tc.score_events(log, labels)
+    assert summary['opportunities'] == 1
+    assert summary['both']['false_fixed'] == 2 and summary['anchor']['false_fixed'] == 2
+    assert summary['anchor_delta']['net_extra_false_fixed'] == 0
+
+    (tmp_path / '26').mkdir()
+    (tmp_path / '26/su_kien_tom_tat.json').write_text(json.dumps(dict(nguy_hiem=summary)), encoding='utf-8')
+    (tmp_path / 'nguong.json').write_text(json.dumps({
+        **tc.template_limits(),
+        'b_mat_mieng': dict(opportunities_min=1, net_false_fixed_min=1, danger_lost_max=0),
+    }), encoding='utf-8')
+    score.main(['sheet', '--root', str(tmp_path), '--variant', 'anchor'])
+    sheet = (tmp_path / '27/phieu.md').read_text(encoding='utf-8')
+    assert 'net_false_fixed = 0' in sheet and '| 6. Giá trị khi B mất miệng |' in sheet
+    row6 = next(line for line in sheet.splitlines() if '6. Giá trị khi B mất miệng' in line)
+    assert '| Không đạt |' in row6
+
+
+def test_score_pairs_separates_true_discrimination_from_unknown_near():
+    labels = pd.DataFrame([
+        dict(trial=1, pair=1, side='gan', distance_mm=10),
+        dict(trial=2, pair=1, side='xa', distance_mm=200),
+        dict(trial=3, pair=2, side='gan', distance_mm=10),
+        dict(trial=4, pair=2, side='xa', distance_mm=200),
+    ])
+    p = tc.predict_trials(pd.DataFrame(
+        frames(['possible'], 1) + frames(['far'], 2) + frames(['unknown'], 3) + frames(['far'], 4)
+    ))
+    table, s = tc.score_pairs(labels, p)
+    assert s['both']['pairs_correct'] == 2
+    assert s['both']['pairs_discriminated'] == 1
+    assert s['both']['pairs_unknown_near'] == 1
+    assert list(table['both_discriminated']) == [True, False]
+
+
+def test_score_events_separates_held_sharp_from_near_mouth():
+    t = np.arange(0, 30, .1)
+    level = np.zeros(len(t))
+    reason = np.full(len(t), '', dtype=object)
+    span = lambda a, b: (t >= a - 1e-9) & (t < b - 1e-9)
+    level[span(5, 7)] = 2
+    reason[span(5, 7)] = 'knife or scissors held in hand'
+    level[span(15, 17)] = 2
+    reason[span(15, 17)] = 'non-food object near mouth'
+    log = pd.DataFrame(dict(t=t, level1=level, veto_both=0, veto_anchor=0, mode='both',
+                            verdict_anchor='possible', reason1=reason, reason_anchor=''))
+    labels = pd.DataFrame([
+        dict(start=4.8, end=7.2, label='unsafe_mouthing'),
+        dict(start=14.8, end=17.2, label='unsafe_mouthing'),
+    ])
+    table, s = tc.score_events(log, labels)
+    assert s['alerts_held_sharp'] == 1
+    assert s['danger_detected'] == 2
+    assert s['near_mouth_danger_detected'] == 1
+    assert list(table['held_sharp']) == [True, False]
+    assert list(table['near_mouth']) == [False, True]
+
+
+def test_same_label_only_allows_unrelated_background_objects_while_strict_refuses():
+    scene = Scene(sim.rig(40))
+    checker_strict, checker_same = MouthCheck(scene.cal, 40), MouthCheck(scene.cal, 40)
+    rows = stereo_rows(scene.mouth)
+    rows[0].update(scene_objects=2, same_label_objects=1, mask_temporally_stable=True)
+    rows[1].update(scene_objects=2, same_label_objects=1, mask_temporally_stable=False)
+    far = scene.masks['xa']
+    strict = probe.check_pair(checker_strict, .01, 1, rows, [(m, ()) for m in far], 0., scene.mouth[1])
+    same = probe.check_pair(checker_same, .01, 1, rows, [(m, ()) for m in far], 0., scene.mouth[1], same_label_only=True)
+    stable_req = probe.check_pair(MouthCheck(scene.cal, 40), .01, 1, rows, [(m, ()) for m in far], 0., scene.mouth[1],
+                                  same_label_only=True, require_mask_stable=True)
+    assert strict['both']['verdict'] == 'unknown'
+    assert same['both']['verdict'] == 'far'
+    assert stable_req['both']['verdict'] == 'unknown' and stable_req['both']['reason'] == 'object mask not reliable'
+
+
+def test_measure_pair_stats_reports_raw_gap_and_rejection_rate():
+    measure = script('measure_two_cameras')
+    ta = [1.0, 2.0, 3.0, 4.0]
+    taken = [1.05, 2.05, 3.05, 4.05]
+    tb = [1.01, 2.02, 2.90, 3.88]  # last two exceed 50 ms gap
+    stats = measure.pair_stats(ta, taken, tb, offset_s=0.0, max_gap_s=0.05,
+                               tb_proc=[1.01, 2.02], tb_finished=[1.16, 2.22])
+    assert stats['pair_pct'] == 50.0 and stats['rejected_pct'] == 50.0
+    assert stats['p90_abs_gap_ms'] <= 20.0
+    assert stats['raw_p90_abs_gap_ms'] >= 100.0
+    assert stats['b_processed_pair_pct'] == 50.0
+    assert stats['b_ready_delay_p90_ms'] >= 200.0
+
 

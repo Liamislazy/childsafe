@@ -103,13 +103,25 @@ def _seen(view):
         p['level'] > 0 or (p['face'] and p['image_observation'] != 'unobservable') for p in people)
 
 
-def together(views):
-    """What the cameras say as one. The higher level wins. "Normal" needs one camera that can judge at least as many
-    people as any other camera sees: a child with their back to camera 1 may be hidden behind a "normal" there."""
+def together(views, *, policy='or'):
+    """What the cameras say as one.
+
+    policy='or' (default): higher level wins (backwards compatible).
+    policy='failover': when both views can judge the scene, prefer the clearer view instead of
+    blind OR (avoiding 2x overlap false alarms); still lets the second camera take over whenever
+    camera 1 cannot judge the scene or spots a held sharp object.
+    """
     seen = [_seen(v) for v in views]
     most = max(n for n, _ in seen)
     judged = [sure and n == most for n, sure in seen]
-    lead = max(range(len(views)), key=lambda i: (views[i]['level'], judged[i], views[i]['green'], -i))
+    if policy == 'failover' and len(views) == 2 and judged[0] and judged[1]:
+        from childsafe.vision.multiview_fusion import is_held_sharp_reason
+        if any(v['level'] >= 2 and is_held_sharp_reason(v.get('reason', '')) for v in views):
+            lead = max(range(len(views)), key=lambda i: (views[i]['level'], -i))
+        else:
+            lead = 0
+    else:
+        lead = max(range(len(views)), key=lambda i: (views[i]['level'], judged[i], views[i]['green'], -i))
     view = views[lead]
     return dict(lead=lead, conclusive=view['level'] > 0 or judged[lead],
                 **{k: view[k] for k in ('level', 'level_name', 'reason', 'green', 'observation', 'caregiver_action')})
