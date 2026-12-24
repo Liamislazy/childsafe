@@ -29,8 +29,13 @@ from childsafe.data.name_map import ours, plain
 from childsafe.vision.vocabulary import read as read_vocabulary
 
 DATA = ROOT / 'data/external/everyday'
-V3DET_REPO = 'myownskyW7/V3Det'
-V3DET_TRAIN_FILE = 'annotations/v3det_2023_v1_train.json'
+V3DET_REPO = 'yhcao/V3Det_Backup'
+V3DET_TRAIN_FILE = 'v3det_2023_v1_train.json'
+V3DET_SOURCES = (
+    ('yhcao/V3Det_Backup', 'v3det_2023_v1_train.json'),
+    ('myownskyW7/V3Det', 'annotations/v3det_2023_v1_train.json'),
+    ('myownskyW7/V3Det', 'v3det_2023_v1_train.json'),
+)
 PERSON_TOKENS = frozenset({
     'person', 'human', 'people', 'child', 'children', 'kid', 'boy', 'girl',
     'baby', 'infant', 'toddler', 'man', 'woman', 'teenager', 'face', 'human face',
@@ -202,8 +207,14 @@ def merge_name_stores(base_dir: Path, extra_dir: Path, merged_dir: Path) -> pd.D
 def download_v3det_annotations(target_dir: Path) -> Path:
     from huggingface_hub import hf_hub_download
     target_dir.mkdir(parents=True, exist_ok=True)
-    path = hf_hub_download(repo_id=V3DET_REPO, filename=V3DET_TRAIN_FILE, repo_type='dataset', local_dir=str(target_dir))
-    return Path(path)
+    last_err = None
+    for repo_id, filename in V3DET_SOURCES:
+        try:
+            path = hf_hub_download(repo_id=repo_id, filename=filename, repo_type='dataset', local_dir=str(target_dir))
+            return Path(path)
+        except Exception as exc:
+            last_err = exc
+    raise last_err
 
 
 def main():
