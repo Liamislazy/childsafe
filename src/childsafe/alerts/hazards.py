@@ -43,14 +43,26 @@ def _known_hazards(cfg):
     return {**policy.get('mouth_hazards', {}), **policy.get('supplemental_hazards', {})}
 
 
-def named_harm(label, score, face_widths, cfg, kept=''):
+def named_harm(label, score, face_widths, cfg, kept='', kind=''):
     """What this name says about harm at the mouth: 'harmless', 'watch' (screen only), 'too_big', 'food' or ''.
 
     '' means alert: a dangerous name, one nobody listed, or a name YOLO is not sure of. `kept`: the name the same object
-    had moments ago; it stays believed down to object_harm.keep_conf, so a score that wobbles does not raise an alert."""
-    rule, food = cfg.get('object_harm', {}), cfg.get('food', {})
+    had moments ago; it stays believed down to object_harm.keep_conf, so a score that wobbles does not raise an alert.
+    `kind`: what the finer names agree on (vision/many_names.py). 'hazard' ends the quiet of a cup or a toy; 'food' makes
+    food of what would alert, but never of a known hazard, nor of something small enough to be choked on: many small hard
+    foods (peanut, longan) have no name the network could give."""
     if not isinstance(label, str) or not label or label in _known_hazards(cfg):
         return ''
+    level = _yolos_harm(label, score, face_widths, cfg, kept)
+    if kind == 'hazard' and level in ('harmless', 'watch'):
+        return ''
+    big_enough = isinstance(face_widths, (int, float)) and face_widths >= cfg.get('many_names', {}).get(
+        'food_min_face_widths', .35)                                                # NaN, size unknown: no
+    return 'food' if not level and kind == 'food' and big_enough and cfg.get('food', {}).get('enabled', False) else level
+
+
+def _yolos_harm(label, score, face_widths, cfg, kept):
+    rule, food = cfg.get('object_harm', {}), cfg.get('food', {})
 
     def believed(threshold):
         try:
@@ -61,9 +73,9 @@ def named_harm(label, score, face_widths, cfg, kept=''):
         return 'food' if believed(food.get('min_detector_conf', .5)) else ''
     if not rule.get('enabled', False) or not believed(rule.get('min_conf', .5)):
         return ''
-    for kind in ('harmless', 'watch'):
-        if label in rule.get(kind, []):
-            return kind
+    for level in ('harmless', 'watch'):
+        if label in rule.get(level, []):
+            return level
     big = isinstance(face_widths, (int, float)) and face_widths >= rule.get('too_big_face_widths', 2.5)     # NaN: no
     return 'too_big' if big and label in rule.get('too_big', []) else ''
 
@@ -75,7 +87,7 @@ def object_harm(features, dataset_status, cfg, kept=''):
             or not features.get('frame_valid', True) or not features.get('source_ok', True)):
         return ''
     kind = named_harm(features.get('object_label', ''), features.get('object_conf', math.nan),
-                      features.get('object_face_widths', math.nan), cfg, kept)
+                      features.get('object_face_widths', math.nan), cfg, kept, features.get('object_kind', ''))
     return '' if kind == 'food' or (dataset_status == 'unsafe' and kind != 'too_big') else kind
 
 
@@ -95,7 +107,7 @@ def pick_object(objects, distances, face_widths, cfg, current=None):
                                                    for other in objects if other is not o)
         if d > (stay if same else near) or second_name:
             return 3, d
-        return order[named_harm(o.label, o.confidence, face_widths[i], cfg, o.label if same else '')], d
+        return order[named_harm(o.label, o.confidence, face_widths[i], cfg, o.label if same else '', getattr(o, 'kind', ''))], d
     return min(range(len(objects)), key=key)
 
 
@@ -123,7 +135,10 @@ def food_category(features, obj_class, class_conf, dataset_status, cfg, kept='')
         except TypeError:
             return False
     if label:
-        return label if named_harm(label, score, math.nan, cfg, kept) == 'food' else ''
+        kind = features.get('object_kind', '')
+        if named_harm(label, score, features.get('object_face_widths', math.nan), cfg, kept, kind) != 'food':
+            return ''
+        return (features.get('object_name') or 'food') if kind == 'food' and label not in fc.get('detector_labels', []) else label
     if obj_class in fc.get('classifier_classes', []) and strong(class_conf, fc.get('classifier_min_conf', .8)):
         return obj_class
     return ''

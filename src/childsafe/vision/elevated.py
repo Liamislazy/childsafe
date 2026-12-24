@@ -242,4 +242,7 @@ def object_proximity(detection, lm, f, cfg):
                 object_box_width_px=box[2]-box[0],object_box_height_px=box[3]-box[1],
                 object_x0=box[0],object_y0=box[1],object_x1=box[2],object_y1=box[3],
                 object_label=detection.label if detection is not None else '',
-                object_conf=detection.confidence if detection is not None else math.nan)
+                object_conf=detection.confidence if detection is not None else math.nan,
+                object_name=detection.name if detection is not None else '',
+                object_name_conf=detection.name_conf if detection is not None else math.nan,
+                object_kind=detection.kind if detection is not None else '')

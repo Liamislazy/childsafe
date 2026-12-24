@@ -33,7 +33,7 @@ from childsafe.vision.elevated import ElevatedQuality
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.tracking import iou
 from childsafe.runtime.browser import BrowserLease, FrameRejected, SessionEpoch
-from childsafe.web.labels import AGE_GROUPS, FOOD_NAMES, HARM_NAMES, reason_vi, shown_name
+from childsafe.web.labels import AGE_GROUPS, CLASS_NAMES, HARM_NAMES, food_name, object_name, reason_vi, shown_name
 from childsafe.evaluation.sessions import file_hash,config_hash,code_hash
 from childsafe.product import product_scope, caregiver_action
 from childsafe.web.two_cameras import MouthDistance, SecondCamera, for_two_cameras, newest_calibration, together
@@ -346,10 +346,13 @@ class RuntimeDemo(Demo):
         """Record one camera's rows and say what the page shows. `view` holds that camera's pipeline and history."""
         view = view or self
         pipeline = view.pipeline
+        alerts = {p['person_id']: p for p in out['persons']}
         for row in out['feature_rows']:
+            alert = alerts.get(row.get('person_id'), {})
             row.update(browser_sequence=sequence,browser_capture_t=capture_t,
                        clock_uncertainty_s=clock_uncertainty_s,decode_s=out.get('decode_s',0.),
-                       processed_gap_s=frame_gap)
+                       processed_gap_s=frame_gap,
+                       alert_level=alert.get('level',''),alert_reason=alert.get('reason',''))   # what the page showed
         if not view.recording_full:
             if len(view.rows)+len(out['feature_rows']) <= 100000:
                 view.rows.extend(dict(row) for row in out['feature_rows'])
@@ -373,7 +376,7 @@ class RuntimeDemo(Demo):
                 # What happens when this object is at the mouth (object_harm); '' = not known to be harmless.
                 'harm': HARM_NAMES.get(person.get('object_harm', ''), ''),
                 # '' when nothing is held or it is not food.
-                'food': FOOD_NAMES.get(person.get('food', ''), person.get('food', '')),
+                'food': food_name(person.get('food', '')),
                 'eating': bool(person.get('eating')),
                 'face_body_ratio': _nan_to_none(features.get('face_body_ratio', math.nan)),
                 'face_body_median': _nan_to_none(features.get('face_body_median', math.nan)),
@@ -392,6 +395,9 @@ class RuntimeDemo(Demo):
                 # must not replace the category of the localized detector region.
                 'object': shown_name(features.get('object_label')) or ('vật trong tay' if features.get('object_present') else ''),
                 'yolo_label': shown_name(features.get('object_label', '')),
+                'object_name': object_name(features.get('object_label', ''), features.get('object_name', '')),
+                'finer': bool(features.get('object_name')),
+                'class_name': CLASS_NAMES.get(person['obj_class'], person['obj_class']),
                 'mask_reliable': bool(features.get('mask_reliable')),
                 'object_localized':bool(features.get('object_present')),
                 'object_box':_held_box(pipeline,pid) if features.get('object_present') else None,
@@ -417,7 +423,7 @@ class RuntimeDemo(Demo):
                 if contours:
                     contour = max(contours, key=cv2.contourArea)
                     polygon = cv2.approxPolyDP(contour, .003*cv2.arcLength(contour, True), True)[:,0,:].tolist()
-            objects.append({'label':shown_name(obj.label), 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
+            objects.append({'label':shown_name(obj.label), 'name':object_name(obj.label, obj.name), 'confidence':obj.confidence, 'box':list(obj.box), 'mask':polygon})
         detector = pipeline.detector
         scope = product_scope(self.cfg, pipeline.detector, pipeline.second_opinion.names)
         limitations = ['Chưa hiệu chuẩn camera.']

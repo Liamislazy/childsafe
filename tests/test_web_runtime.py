@@ -3,6 +3,7 @@ import threading
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 from PIL import Image
 from browser_client import CameraClient as TestClient
 
@@ -76,6 +77,9 @@ def test_web_runtime_delivers_danger_mask_person_and_notification(monkeypatch):
         assert client.get('/api/info').json()['runtime']
         csv = client.get('/api/session.csv')
         assert csv.status_code == 200 and 'person_id' in csv.text and 'proximity_evidence' in csv.text
+        table = pd.read_csv(io.StringIO(csv.text))                 # the table says what the page showed, and why
+        assert table.alert_level.tolist() == [state['people'][0]['level'] for state in states]
+        assert table.alert_reason.iloc[-1] and pd.isna(table.alert_reason.iloc[0])
         assert client.post('/api/reset').status_code == 200
         assert demo.rows == []
         now[0] += .1
