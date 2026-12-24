@@ -54,6 +54,12 @@ def main():
                     help="most people tracked at once (1-10; default from config: 6). More people cost more time per frame")
     ap.add_argument("--no-age-filter", action="store_true",
                     help="alert for everyone, adults included (demos and tests where an adult acts out a child)")
+    ap.add_argument("--two-cam-policy", choices=["or", "failover"], default=None,
+                    help="two-camera fusion policy: 'or' (default) or 'failover' (camera 2 takes over when cam 1 is unobservable)")
+    ap.add_argument("--head-recovery", action="store_true",
+                    help="opt-in upper-head CLAHE + roll face recovery for high-angle / dim-light scenes")
+    ap.add_argument("--upper-body-roi", action="store_true",
+                    help="opt-in upper-body YOLO zoom fallback when both face and hands are missed")
     ap.add_argument("--notify-url", default=os.environ.get("CHILDSAFE_NOTIFY_URL", ""),
                     help="phone-alert service URL (docs/phone_alerts.md); token from CHILDSAFE_NOTIFY_TOKEN. "
                          "Without it, the URL and token saved by --remember-phone are used")
@@ -85,6 +91,12 @@ def main():
         cfg['runtime']['primary_person_only'] = True
     if args.no_age_filter:
         cfg.setdefault('age_group', {})['enabled'] = False
+    if args.two_cam_policy is not None:
+        cfg.setdefault('runtime', {})['two_camera_policy'] = args.two_cam_policy
+    if args.head_recovery:
+        cfg.setdefault('landmarks', {})['head_recovery'] = True
+    if args.upper_body_roi:
+        cfg.setdefault('detector', {})['roi_upper_body_fallback'] = True
     if args.max_people is not None:
         if not 1 <= args.max_people <= 10:
             raise SystemExit('--max-people must be between 1 and 10')

@@ -280,6 +280,10 @@ def main():
     ap.add_argument('--head-mm', type=float, default=100.)
     ap.add_argument('--ckpt', type=Path, help='classifier checkpoint (default: live checkpoint)')
     ap.add_argument('--config', type=str)
+    ap.add_argument('--head-recovery', action='store_true',
+                    help='enable opt-in upper-head CLAHE + roll face recovery (A/B test on dev)')
+    ap.add_argument('--upper-body-roi', action='store_true',
+                    help='enable opt-in upper-body YOLO ROI fallback when face and hands are missed')
     ap.add_argument('--show-alerts', action='store_true', help='debug only; disables blind labeling mode')
     ap.add_argument('--notify', action='store_true', help='forward alerts to saved real PhoneNotifier service')
     ap.add_argument('--notify-url', default='')
@@ -296,6 +300,10 @@ def main():
 
     cfg = load_config(args.config)
     cfg['age_group']['enabled'] = False
+    if args.head_recovery:
+        cfg.setdefault('landmarks', {})['head_recovery'] = True
+    if args.upper_body_roi:
+        cfg.setdefault('detector', {})['roi_upper_body_fallback'] = True
     configure_runtime(cfg)
     ckpt = args.ckpt or live_checkpoint()
     two_camera = args.cam2 is not None
@@ -456,7 +464,9 @@ def main():
         session_id=args.id, split=args.split, subject=args.subject, condition=args.condition,
         kind=args.kind, consent_confirmed=bool(args.consent_confirmed), blind=blind,
         two_camera=two_camera, calibration=str(args.calibration) if args.calibration else '',
-        notify_enabled=bool(args.notify), recorded_at=datetime.datetime.now().isoformat(timespec='seconds'),
+        notify_enabled=bool(args.notify), head_recovery=bool(args.head_recovery),
+        upper_body_roi=bool(args.upper_body_roi),
+        recorded_at=datetime.datetime.now().isoformat(timespec='seconds'),
         provenance=first.provenance,
     )
     summary = summarize_session(log_df, labels_df, delivery_df)

@@ -98,6 +98,9 @@ landmarks:
   hand_roi_min_face_px: 40   # original pixels; enlargement never restores missing detail
   hand_roi_max_frame_frac: 0.35
   hand_roi_budget_s: 0.045   # require this much deadline headroom before optional work
+  # Opt-in recovery for small, tilted, or dimly lit faces (vision/head_recovery.py): upper-head
+  # zoom + LAB-L CLAHE + roll candidates (0, +-20 deg). Off by default; evaluate on dev before turning on.
+  head_recovery: false
 
 smoothing:
   method: one_euro          # none | ema | one_euro
@@ -275,6 +278,9 @@ runtime:
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
   full_speed: true          # Windows: do not let it slow the app down in the background (runtime/resources.py)
+  # Two-camera web combination policy: 'or' (default, higher level wins) or 'failover' (camera 2
+  # takes over when camera 1 cannot judge the scene or spots a held sharp object, avoiding 2x overlap FA).
+  two_camera_policy: or
   stale_frame_s: 0.5         # an answer older than this is thrown away
   extra_work_s: 0.25        # no second looks (zoom crop, second network, hand retry) once a picture is this old
   camera_index: 0
@@ -344,6 +350,9 @@ detector:
   # roi_mouth_scale face widths wide, so a small object at the mouth still gets the zoomed pass.
   roi_mouth_without_hand: true
   roi_mouth_scale: 2.5
+  # Opt-in fallback when both hand and face landmarks are missed: zoom on upper-body crop so small
+  # objects can still be segmented at high camera angles. Off by default; validate on dev first.
+  roi_upper_body_fallback: false
   complete_object_coverage: false # COCO excludes coins/pens; never infer their location
   # Optional locally trained object-only model. Keep the person model above.
   # Never downloaded/selected automatically; no new learned class without weights.

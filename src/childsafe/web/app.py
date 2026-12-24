@@ -313,17 +313,23 @@ class RuntimeDemo(Demo):
                     self.prev_frame_t = t
                     views = [self._describe(rgb,scene,out,frame_gap,*stamp,view=view)
                              for view,(rgb,scene,out) in zip((self,self.second),parts)]
-                    loudest = max((out for _,_,out in parts), key=lambda out: out.get('notify_level', out['level']))
-                    escalation, trouble = self._alert(loudest, t)
+                    policy = self.cfg.get('runtime', {}).get('two_camera_policy', 'or')
+                    overall = together(views, policy=policy)
+                    if policy == 'failover':
+                        chosen = parts[overall['lead']][2]
+                    else:
+                        chosen = max((out for _,_,out in parts), key=lambda out: out.get('notify_level', out['level']))
+                    escalation, trouble = self._alert(chosen, t)
             except FrameRejected:
                 for pipeline in (self.pipeline, self.second.pipeline):
                     pipeline.reset(pipeline.session_id)
                 raise
             views[0]['limitations'] += trouble
-            result = {'t':t,'runtime_session_id':self.pipeline.session_id,'views':views,'overall':together(views),
+            notify_flag = views[overall['lead']]['notify'] if policy == 'failover' else any(v['notify'] for v in views)
+            result = {'t':t,'runtime_session_id':self.pipeline.session_id,'views':views,'overall':overall,
                       'escalated':escalation.active,'escalate_after_s':escalation.after_s,
                       'camera2_error':type(failure).__name__ if failure is not None else '',
-                      'notify':any(v['notify'] for v in views),'expired':all(v['expired'] for v in views),
+                      'notify':notify_flag,'expired':all(v['expired'] for v in views),
                       'distance':None,'frame_gap_ms':round(frame_gap*1000,1),'max_gap_ms':views[0]['max_gap_ms'],
                       'ms':round((time.perf_counter()-start)*1000,1)}
             if self.distance is not None and len(parts) == 2 and not any(v['expired'] for v in views):
