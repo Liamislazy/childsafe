@@ -193,6 +193,23 @@ object_harm:
             bird, cat, dog, horse, sheep, cow, elephant, bear, zebra, giraffe]
   too_big_face_widths: 2.5
 
+# Finer names for objects near a hand or a mouth (vision/many_names.py): configs/ten_vat.txt instead of YOLO's 80 names.
+# They need a names.pt next to the classifier's checkpoint (scripts/train_names.py); without it nothing changes.
+many_names:
+  enabled: true
+  min_conf: 0.5             # a name less probable than this is not shown; YOLO's is
+  half_life_s: 1.0
+  # Added-up probability of a whole group from which it changes the level. food: treated like the food YOLO knows (CAUTION,
+  # no phone). hazard: what YOLO calls a cup, a spoon or a teddy bear is no longer quiet. Chosen on development photos.
+  food_from: 0.8
+  hazard_from: 0.8
+  # ... and only from this size (longer side in face widths, about 4 cm on a small child): 187 names have no photos to learn
+  # from, among them peanut and longan. UNTUNED, a little more than the 3.2 cm of the small-parts test cylinder.
+  food_min_face_widths: 0.35
+  # Small, round or hard food that children choke on: never quiet, although it is food.
+  hard_food: [grape, cherry, blueberry, lychee, longan, rambutan, plum, apricot, date fruit, peas, peanut, almond, walnut,
+              dried nuts, popcorn, candy, gummy candy, mint candy, candy cane, lollipop, marshmallow, jelly, meatball]
+
 # Phone alerts. A CAUTION that lasts caution_escalate_s (gaps up to caution_escalate_gap_s do not
 # end it) is sent once more as an urgent DANGER-style alert (alerts/escalation.py); the level shown
 # and logged stays CAUTION. Meals (food at the mouth, a fork in the hand), a hand over the mouth and
@@ -295,6 +312,13 @@ detector:
     max_ms: 25               # a slow computer asks about fewer boxes per frame
   # One object, one name (src/childsafe/vision/names.py). On 23/12/2026 one held phone was a hair drier, a donut, a pen and
   # a phone within seconds, and each new name started the count at the mouth again. UNTUNED: half_life_s, same_place_iou.
+  # A second detector that knows the names of configs/ten_vat.txt (scripts/build_many_names.py), on the zoomed picture only
+  # and only with an NVIDIA card. It adds objects YOLO has no box for (vision/open_names.py).
+  open_names:
+    enabled: false
+    file: data/external/yoloe/names-s.pt
+    min_conf: 0.3
+    skip: [glasses, sunglasses, earring, necklace, lipstick]    # lipstick: what it calls lips
   steady_names:
     enabled: true
     half_life_s: 1.0          # how fast what an object was called fades
@@ -336,6 +360,11 @@ quality:
   mouth_claim: true
   mouth_claim_face_widths: 0.35
   mouth_claim_max_size_face_widths: 2.5
+  # Half of the object's box must lie in the person's box; up to this size a tenth is enough (somebody bent over a table).
+  mouth_claim_small_face_widths: 1.5
+  # With the hands of several people near an object: it is the one's at whose mouth it is (same two limits), and an object
+  # between them that is no knife, scissors or fork no longer stops every alert about them (vision/objects.py).
+  mouth_decides_owner: true
   min_face_px: 40
   min_hand_px: 10
   min_mouth_px: 4

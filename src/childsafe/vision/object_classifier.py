@@ -1,6 +1,8 @@
 """Module A at run time: classify a square crop around the hand (or the whole frame)."""
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import torch
 from PIL import Image
@@ -33,19 +35,24 @@ def square_crop(rgb, box):
     return Image.fromarray(out)
 
 
-class _ScoresAndFeatures(torch.nn.Module):
-    """Class scores and the features they come from, in one pass (features feed the object memory)."""
-    def __init__(self, model):
+class _Outputs(torch.nn.Module):
+    """Class scores and the features they come from, in one pass (features feed the object memory). With a name branch
+    also the scores of the many names; it shares the first blocks, whose result does not change."""
+    def __init__(self, model, arch='', branch=None):
         super().__init__()
-        self.model = model
+        self.model, self.arch, self.branch = model, arch, branch
 
     def forward(self, x):
-        features = self.model.forward_head(self.model.forward_features(x), pre_logits=True)
-        return self.model.get_classifier()(features), features
+        if self.branch is None:
+            features = self.model.forward_head(self.model.forward_features(x), pre_logits=True)
+            return self.model.get_classifier()(features), features
+        from childsafe.vision.name_branch import rest, trunk
+        middle = trunk(self.model, self.arch, x)
+        return (*rest(self.model, self.arch, middle), self.branch(middle))
 
 
 class ObjectClassifier:
-    def __init__(self, ckpt_path: str, device: str | None = None):
+    def __init__(self, ckpt_path: str, device: str | None = None, names: bool = True):
         self.path = ckpt_path
         self.device = torch.device(device or ("cuda" if torch.cuda.is_available() else "cpu"))
         self.model, ck = load_checkpoint(ckpt_path, self.device)
@@ -60,39 +67,53 @@ class ObjectClassifier:
             self.tf = AsTrained(ck["img_size"])
         else:
             self.tf = eval_transform(ck["img_size"], preprocessing=ck.get("preprocessing", "center_crop"))
-        self._run, self._half = _ScoresAndFeatures(self.model).eval(), False
+        self.names, branch = None, None                          # the many names, when names.pt lies next to the checkpoint
+        file = Path(ckpt_path).with_name('names.pt')
+        if names and file.is_file():
+            from childsafe.vision.name_branch import load_names
+            self.names, branch = load_names(file, self.model, ck['arch'], self.checksum, self.device)
+        self._run, self._half = _Outputs(self.model, ck.get('arch', ''), branch).eval(), False
+        self._sizes = ()                                         # batch sizes prepared by speed_up
         self._mean, self._std = (torch.tensor(v, device=self.device).view(3, 1, 1) for v in (MEAN, STD))
 
-    def speed_up(self, batches=(1, 2, 3, 4, 5, 6)):
+    def speed_up(self, batches=(1, 6)):
         """Live use on an NVIDIA GPU: a recorded half-precision copy. Most of the time of a small network there is Python
-        and the driver starting hundreds of tiny steps; recording removes much of it. Takes a few seconds, so evaluation scripts
-        do not call it."""
+        and the driver starting hundreds of tiny steps; recording removes much of it. Every batch size takes some seconds
+        to prepare (5 to 6 s on an RTX 3050 laptop), so other sizes are filled up to the next prepared one: six crops take
+        hardly longer than one. Evaluation scripts do not call it."""
         if self.device.type != 'cuda' or self._half:
             return self
         import copy
-        x = torch.rand(2, 3, *self.tf(Image.new('RGB', (64, 64))).shape[-2:], device=self.device)
+        x = torch.rand(max(batches), 3, *self.tf(Image.new('RGB', (64, 64))).shape[-2:], device=self.device)
         # Without cuDNN: half-precision depthwise convolutions take 8 s to prepare for each batch size there, then run
         # two to three times slower than PyTorch's own.
         with torch.no_grad(), torch.backends.cudnn.flags(enabled=False):
-            model = _ScoresAndFeatures(copy.deepcopy(self.model).half()).eval()
-            fast = torch.jit.freeze(torch.jit.trace(model, x.half(), check_trace=False))
-            wanted, got = self._run(x)[0].softmax(1), fast(x.half())[0].float().softmax(1)
-            if not torch.isfinite(got).all() or (wanted - got).abs().max() > .02:
-                return self                      # half precision does not suit this network
-            for n in batches:                    # the first runs of each size are slow
-                for _ in range(3):
-                    fast(x[:1].half().repeat(n, 1, 1, 1))
-        self._run, self._half = fast, True
+            model = copy.deepcopy(self._run).half().eval()
+            # Not frozen (torch.jit.freeze): that took 40 s more to prepare and ran no faster (24/12/2026, RTX 3050 laptop).
+            fast = torch.jit.trace(model, x[:1].half(), check_trace=False)
+            for n in batches:
+                wanted, got = self._run(x[:n]), fast(x[:n].half())
+                for i in range(0, len(got), 2):  # class scores and, with a branch, name scores
+                    a, b = wanted[i].softmax(1), got[i].float().softmax(1)
+                    if not torch.isfinite(b).all() or (a - b).abs().max() > .02:
+                        return self              # half precision does not suit this network
+                for _ in range(2):               # the first runs of each size are slow
+                    fast(x[:n].half())
+        self._run, self._half, self._sizes = fast, True, tuple(sorted(batches))
         return self
 
     @torch.no_grad()
-    def forward(self, x):
-        """Scores and features for a batch of prepared pictures (self.tf)."""
+    def forward(self, x, names=False):
+        """Scores and features for a batch of prepared pictures (self.tf); with `names` also the scores of the many names."""
         x = x.to(self.device)
         if x.dtype == torch.uint8:                       # data/everyday.AsTrained
             x = (x.float() / 255 - self._mean) / self._std
-        scores, features = self._run(x.half() if self._half else x)
-        return scores.float().cpu().numpy(), features.float().cpu().numpy()
+        n = len(x)
+        full = next((size for size in self._sizes if size >= n), n)
+        if full > n:
+            x = torch.cat([x, x[-1:].expand(full - n, -1, -1, -1)])
+        out = self._run(x.half() if self._half else x)
+        return tuple(o[:n].float().cpu().numpy() for o in (out if names else out[:2]))
 
     def crop(self, rgb, box):
         """The picture of one box, cut the way this checkpoint was trained."""
@@ -114,6 +135,11 @@ class ObjectClassifier:
     def batch(self, rgb, boxes):
         """Calibrated class probabilities of several boxes of one frame, in one pass."""
         return softmax(self.forward(torch.stack([self.tf(self.crop(rgb, b)) for b in boxes]))[0], self.temperature)
+
+    def batch_with_names(self, rgb, boxes):
+        """The same probabilities, and for each box the scores of self.names."""
+        scores, _, names = self.forward(torch.stack([self.tf(self.crop(rgb, b)) for b in boxes]), names=True)
+        return softmax(scores, self.temperature), names
 
     @property
     def checksum(self):

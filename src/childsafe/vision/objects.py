@@ -25,12 +25,19 @@ class ObjectAssignments:
     ambiguous: set
 
 
-def assign_objects(objects,people,landmarks,max_distance_ratio=1.5):
+def assign_objects(objects,people,landmarks,max_distance_ratio=1.5,at_mouth=None,matters=None):
+    """Each object goes to the one person with a hand near it. With the hands of several people near it:
+      - at_mouth {id(object): person}: it belongs to the one whose mouth it is at, whoever's hand is near. A child with a
+        toothbrush next to a parent raised nothing before 24/12/2026;
+      - otherwise nobody gets it. The people become ambiguous, which stops every alert about them, only for an object
+        that `matters` in a hand (knife, scissors, fork). A table between two people says nothing about either.
+    Without at_mouth and matters: every such object makes them ambiguous."""
     result=ObjectAssignments({p.person_id:[] for p in people},set())
     for obj in objects:
         ids=object_candidates(obj,people,landmarks,max_distance_ratio=max_distance_ratio)
+        if len(ids)>1 and at_mouth and at_mouth.get(id(obj)) in ids: ids=[at_mouth[id(obj)]]
         if len(ids)==1: result.owned[ids[0]].append(obj)
-        elif ids: result.ambiguous.update(ids)
+        elif ids and (matters is None or obj.label in matters): result.ambiguous.update(ids)
     return result
 
 
@@ -50,26 +57,32 @@ def sharp_without_hand(objects,people,landmarks,labels,min_conf,min_inside=.5):
     return out
 
 
-def object_at_mouth(objects,people,landmarks,max_face_widths=.35,max_size_face_widths=2.5,min_inside=.5):
+def object_at_mouth(objects,people,landmarks,max_face_widths=.35,max_size_face_widths=2.5,min_inside=.5,
+                    small_face_widths=0.,small_min_inside=.1):
     """An object at the mouth that no hand claimed: a hand gripping it is often lost by the landmark
     model, and a pacifier or toy can sit in the mouth with the hands elsewhere. It goes to the one
     person whose mouth its box comes within max_face_widths of (face visible), when at least
     min_inside of the box lies in that person's box and the object is not larger than
     max_size_face_widths face widths (a shelf or screen behind the head is not a held object).
+    When nobody qualifies, small_min_inside of a box up to small_face_widths is enough: of somebody bent over a table YOLO
+    often boxes only the upper body, and the fork at the mouth sticks out of that box.
     Two candidate people: nobody gets it. Proximity, mask stability and dwell are still checked later."""
     from childsafe.vision.geometry import face_measures
     out={}
     for obj in objects:
         x0,y0,x1,y1=obj.box; area=max((x1-x0)*(y1-y0),1e-9)
-        owners=[]
+        owners,loose=[],[]
         for p in people:
             lm=landmarks.get(p.person_id)
             if lm is None or lm.face is None or getattr(p,'ambiguous',False): continue
             fm=face_measures(lm.face); mx,my=fm['mouth']; fw=max(fm['face_width'],1e-6)
             gap=math.hypot(max(x0-mx,0.,mx-x1),max(y0-my,0.,my-y1))
             inside=max(0,min(x1,p.box[2])-max(x0,p.box[0]))*max(0,min(y1,p.box[3])-max(y0,p.box[1]))/area
-            if gap<=max_face_widths*fw and max(x1-x0,y1-y0)<=max_size_face_widths*fw and inside>=min_inside:
-                owners.append(p.person_id)
+            size=max(x1-x0,y1-y0)/fw
+            if gap<=max_face_widths*fw and size<=max_size_face_widths:
+                if inside>=min_inside: owners.append(p.person_id)
+                elif size<=small_face_widths and inside>=small_min_inside: loose.append(p.person_id)
+        owners=owners or loose
         if len(owners)==1: out.setdefault(owners[0],[]).append(obj)
     return out
 

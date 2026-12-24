@@ -62,6 +62,7 @@ class SecondOpinion:
         self.classifier = classifier
         self.weak = dc.get('object_min_conf', .35)          # YOLO boxes below this need the classifier
         self.sure = cfg.get('rules', {}).get('held_sharp_min_conf', .6)
+        self.many_names = None                              # vision/many_names.ManyNames: names from the same pass
         self.use_detector(detector_file)
         self.keep = so.get('min_joint', .5)
         self.at_most = int(so.get('max_boxes', 6))
@@ -73,8 +74,9 @@ class SecondOpinion:
         self.lower = {n: so.get('from_conf', .1) for n in so.get('weak_labels', ['fork', 'knife', 'scissors', 'pen', 'spoon'])}
         self.per_call_s = 0.                                # what a second look usually takes: not started without that much time
         self.reuse_s = so.get('reuse_ms', 300) / 1000       # an answer about a box that has hardly moved stays valid
-        self._recent = []                                   # (time, box, class probabilities)
+        self._recent = []                                   # (time, box, (class probabilities, name scores))
         self.answers = {}                                   # {whole-pixel box: class probabilities} of this frame
+        self.readings = {}                                  # {whole-pixel box: scores of the many names} of this frame
         self.ready = bool(so.get('enabled') and self.weights and self.sharp and hasattr(classifier, 'batch'))
 
     def use_detector(self, file):
@@ -82,6 +84,8 @@ class SecondOpinion:
         known = getattr(self.classifier, 'second_opinion', None) or {}
         fitted = known.get(file) or next(iter(known.values()), {})
         self.weights, self.sure_joint = fitted.get('weights'), fitted.get('sure_joint', .95)
+        if self.many_names is not None:
+            self.many_names.use_detector(file)
 
     @property
     def names(self):
@@ -95,9 +99,17 @@ class SecondOpinion:
             return sorted(objects, key=lambda d: -d.confidence)
         return sorted(objects, key=lambda d: min(_gap(d.box, *p) for p in points))
 
+    def _classify(self, rgb, ask):
+        """(class probabilities, reading of the many names or None) for each (detection, box)."""
+        boxes = [box for _, box in ask]
+        if self.many_names is None or not self.many_names.on:
+            return [(a, None) for a in self.classifier.batch(rgb, boxes)]
+        p, names = self.classifier.batch_with_names(rgb, boxes)
+        return [(a, self.many_names.reading(n, d.label, d.confidence)) for a, n, (d, _) in zip(p, names, ask)]
+
     def __call__(self, rgb, objects, people, deadline=None, clock=None):
         """The frame's objects after the second look. Without time or classifier: YOLO's own boxes from `weak` up."""
-        self.answers = {}
+        self.answers, self.readings = {}, {}
         strong = [d for d in objects if d.confidence >= self.weak]
         objects = [objects[i] for i in distinct([d.box for d in objects], [d.label for d in objects],
                                                 [d.confidence for d in objects], self.sharp, self.weak, self.sure)]
@@ -126,15 +138,16 @@ class SecondOpinion:
             if not ask:
                 return strong
         if new:
-            for i, a in zip(new, self.classifier.batch(rgb, [ask[i][1] for i in new])):
+            for i, a in zip(new, self._classify(rgb, [ask[i] for i in new])):
                 answers[i] = a
                 self._recent.append((started, ask[i][1], a))
             took = time.perf_counter() - started
             self.per_call_s = .8 * self.per_call_s + .2 * took if self.per_call_s else took
             took /= len(new)
             self.per_box_s = .8 * self.per_box_s + .2 * took if self.per_box_s else took
-        self.answers = {b: a for (_, b), a in zip(ask, answers)}      # the held object need not be classified again
-        p = np.stack(answers)[:, self._columns]
+        self.answers = {b: a for (_, b), (a, _) in zip(ask, answers)}      # the held object need not be classified again
+        self.readings = {b: r for (_, b), (_, r) in zip(ask, answers) if r is not None}
+        p = np.stack([a for a, _ in answers])[:, self._columns]
         joint = joint_confidence([d.confidence for d, _ in ask], [d.label in self.sharp for d, _ in ask], p.sum(1), self.weights)
         out = {id(d): d for d in strong}
         for (d, _), row, q in zip(ask, p, joint):

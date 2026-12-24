@@ -61,6 +61,8 @@ def share_networks(pipeline):
     network = getattr(pipeline.classifier, 'base', pipeline.classifier)
     if hasattr(network, 'forward'):
         network.forward = _one_at_a_time(network.forward, lock)
+    if getattr(pipeline, 'missed_objects', None) is not None:
+        pipeline.missed_objects = _one_at_a_time(pipeline.missed_objects, lock)
     pipeline._lighten = _one_at_a_time(pipeline._lighten, lock)
 
 
@@ -73,6 +75,7 @@ class SecondCamera:
         self.first = first
         self.pipeline = FramePipeline(cfg, None, detector=first.detector, classifier=first.classifier)
         self.pipeline.provenance = first.provenance
+        self.pipeline.missed_objects = first.missed_objects
         self.pipeline._lighten = first._lighten          # late frames of either camera count
         self.worker = ThreadPoolExecutor(1, 'camera-2')
         self.reset()

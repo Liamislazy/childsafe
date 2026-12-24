@@ -19,6 +19,7 @@ from childsafe.vision.age_group import ADULT, AgeGroupEstimator
 from childsafe.vision.detection import SegmentationDetector
 from childsafe.vision.tracking import PersonTracker, associate_object, iou, resolve_hands
 from childsafe.vision.elevated import ElevatedQuality, light, object_proximity
+from childsafe.vision.many_names import ManyNames
 from childsafe.vision.names import SteadyNames
 from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
                                      sharp_without_hand)
@@ -76,6 +77,15 @@ class FramePipeline:
             self.detector = SupplementalDetector(self.detector, supplemental, self.provenance['detector_sha256'])
             self.detector_selection['supplemental'] = dict(file=supplemental.weights_file,
                 ready=supplemental.ok, classes=supplemental.names, sha256=supplemental.checksum)
+        self.missed_objects = None
+        file = (dc.get('open_names') or {}).get('file')
+        if (detector is None and file and dc['open_names'].get('enabled') and Path(file).is_file()
+                and str(getattr(self.detector, 'device', 'cpu')) not in ('cpu', 'intel')):       # too slow for a processor
+            from childsafe.vision.open_names import MissedObjects, OpenNameDetector
+            extra = OpenNameDetector(file)
+            if extra.ok:
+                self.missed_objects = MissedObjects(extra.speed_up(), cfg)
+                self.detector_selection['open_names'] = dict(file=Path(file).name, sha256=extra.checksum)
         if detector is None:
             self.detector_selection['device'] = str(self.detector.device)   # the engine really in use
         if getattr(self.detector, 'checksum', ''):
@@ -105,6 +115,7 @@ class FramePipeline:
         first = getattr(self.detector, 'primary', self.detector)
         self.second_opinion = SecondOpinion(self.classifier, cfg, getattr(first, 'weights_file', ''))
         self.steady_names = SteadyNames(cfg)
+        self.many_names = self.second_opinion.many_names = ManyNames(self.classifier, cfg, getattr(first, 'weights_file', ''))
         if self.second_opinion.ready and isinstance(first, SegmentationDetector):
             first.lower = self.second_opinion.lower
         if getattr(self.classifier, 'memory_sha256', None):
@@ -161,6 +172,8 @@ class FramePipeline:
         if isinstance(self.detector, SegmentationDetector):
             self.detector.detect(blank)
             self.detector.detect(blank[:640, :640])      # the square zoom crop has its own first-run cost
+            if getattr(self, 'missed_objects', None) is not None:
+                self.missed_objects(blank[:640, :640].copy(), [])
         if self.classifier is not None and not self.classifier_error:
             try:
                 getattr(self.classifier, 'speed_up', lambda: None)()
@@ -299,7 +312,10 @@ class FramePipeline:
             self.roi_passes+=1
             detect_roi = getattr(self.detector, 'detect_roi', self.detector.detect)
             roi_start=time.perf_counter()
-            roi_detections=self._timed('detector_s',detect_roi,np.ascontiguousarray(rgb[by0:by1, bx0:bx1]))
+            crop = np.ascontiguousarray(rgb[by0:by1, bx0:bx1])
+            roi_detections=self._timed('detector_s',detect_roi,crop)
+            if getattr(self, 'missed_objects', None) is not None:
+                roi_detections = roi_detections + self._timed('detector_s', self.missed_objects, crop, roi_detections)
             cost=time.perf_counter()-roi_start
             self._roi_cost_s=.8*getattr(self,'_roi_cost_s',cost)+.2*cost
             for d in roi_detections:
@@ -312,7 +328,8 @@ class FramePipeline:
                     mask[by0:by0 + d.mask.shape[0], bx0:bx0 + d.mask.shape[1]] = d.mask
                 obj = replace(d, box=box, mask=mask)
                 same = [k for k, o in enumerate(scene.objects) if iou(o.box, box) > .5]
-                if same and obj.source != 'supplemental' and all(scene.objects[k].confidence >= obj.confidence for k in same):
+                if same and (obj.source == 'open names' or obj.source != 'supplemental' and all(
+                        scene.objects[k].confidence >= obj.confidence for k in same)):
                     continue
                 scene.objects = [o for k, o in enumerate(scene.objects) if k not in same] + [obj]
                 found += 1
@@ -373,6 +390,7 @@ class FramePipeline:
         self.states.clear()
         self.tracker.reset()
         self.steady_names.reset()
+        self.many_names.reset()
         self._roi_hand_cursors={}; self._hand_retry_cursor=0
         self.session_id = self.session_id + 1 if session_id is None else session_id
 
@@ -495,19 +513,29 @@ class FramePipeline:
         # clearly closer to; only truly unclear hands make people ambiguous (see resolve_hands).
         ambiguous |= resolve_hands(scene.people, scene.boxes)
         scene.objects = [d for d in detections if d.label != 'person']
-        roi_found = self._zoom_detect(rgb, scene, active, ambiguous,extra_deadline) if valid and source_ok else 0
-        self.second_opinion.answers = {}
+        rules, qc = self.cfg.get('rules', {}), self.cfg.get('quality', {})
+        decides = qc.get('mouth_decides_owner', False)
+        unknown = {p.person_id for p in active if p.ambiguous} if decides else ambiguous      # who is who, not whose hand
+        roi_found = self._zoom_detect(rgb, scene, active, unknown,extra_deadline) if valid and source_ok else 0
+        self.second_opinion.answers, self.second_opinion.readings = {}, {}
         if scene.objects and self.second_opinion.ready:
             scene.objects = self._timed('second_opinion_s', self._look_again, rgb, scene, extra_deadline)
         seen_names = ';'.join(f'{d.label}:{d.confidence:.2f}' for d in scene.objects)      # as YOLO said, for the log
-        scene.objects = self.steady_names(scene.objects, t)
-        assignments=assign_objects(scene.objects,active,scene.people,
-                                   self.cfg.get('quality',{}).get('max_hand_object_ratio',1.5))
+        scene.objects = self.many_names(self.steady_names(scene.objects, t), self.second_opinion.readings, t)
+        claim = lambda objects: object_at_mouth(objects, active, scene.people, qc.get('mouth_claim_face_widths', .35),
+                                                qc.get('mouth_claim_max_size_face_widths', 2.5),
+                                                small_face_widths=qc.get('mouth_claim_small_face_widths', 0.)
+                                                ) if qc.get('mouth_claim', True) else {}
+        at_mouth = {id(d): pid for pid, objs in claim(scene.objects).items() for d in objs} if decides else {}
+        assignments=assign_objects(scene.objects,active,scene.people,qc.get('max_hand_object_ratio',1.5), at_mouth,
+                                   set(rules.get('held_sharp_labels', [])) | set(rules.get('held_caution_labels', []))
+                                   if decides else None)
         assigned=assignments.owned
         ambiguous.update(assignments.ambiguous)
+        # Whose hand it is matters less than whose mouth the object is at: that person can be judged by the object.
+        ambiguous -= {pid for pid, objs in assigned.items() if any(at_mouth.get(id(d)) == pid for d in objs)}
         # No hand found (a fist hides it): a confident knife/scissors mostly inside one person's box
         # is still that person's held object, for classification and the held-sharp rule.
-        rules = self.cfg.get('rules', {})
         claimed = {id(d) for objs in assigned.values() for d in objs}
         for pid, objs in sharp_without_hand([d for d in scene.objects if id(d) not in claimed], active,
                                             scene.people, set(rules.get('held_sharp_labels', [])),
@@ -516,16 +544,13 @@ class FramePipeline:
                 assigned[pid].extend(objs)
         # Still unclaimed but touching one person's mouth (hand lost, or nothing in the hands):
         # that person's object (quality.mouth_claim_*). Evidence gates still apply downstream.
-        qc = self.cfg.get('quality', {})
         mouth_ids = set()
-        if qc.get('mouth_claim', True):
-            claimed = {id(d) for objs in assigned.values() for d in objs}
-            for pid, objs in object_at_mouth([d for d in scene.objects if id(d) not in claimed], active,
-                                             scene.people, qc.get('mouth_claim_face_widths', .35),
-                                             qc.get('mouth_claim_max_size_face_widths', 2.5)).items():
-                if pid not in ambiguous:
-                    assigned[pid].extend(objs)
-                    mouth_ids.update(id(d) for d in objs)
+        claimed = {id(d) for objs in assigned.values() for d in objs}
+        for pid, objs in claim([d for d in scene.objects if id(d) not in claimed]).items():
+            if pid not in ambiguous or decides:             # with `decides`, unclear hands do not hide it either
+                assigned[pid].extend(objs)
+                mouth_ids.update(id(d) for d in objs)
+                ambiguous.discard(pid)
         outputs, rows = [], []
         active_ids = {p.person_id for p in active}
         for track in active:

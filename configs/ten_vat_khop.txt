@@ -1,0 +1,458 @@
+# How the names in COCO, LVIS and Open Images map to configs/ten_vat.txt (scripts/collect_names.py): dataset name > list name.
+# A dataset name that is already in the list needs no line. Lines starting with = are names a parent would not tell apart.
+adhesive tape > scotch tape
+alcohol > alcohol bottle
+armchair > chair
+atomizer > spray bottle
+automatic washer > washing machine
+award > trophy
+ax > axe
+baby buggy > baby stroller
+baguet > baguette
+band aid > bandage
+bandanna > scarf
+banjo > guitar
+barrette > hair clip
+bass horn > trumpet
+bath mat > rug
+bath towel > towel
+beachball > ball
+beaker > measuring cup
+bean curd > tofu
+beanbag > pillow
+bedspread > blanket
+beef > meat
+beer > beer bottle
+beer can > soda can
+bell > small bell
+birthday cake > cake
+birthday card > greeting card
+blazer > jacket
+blouse > shirt
+bobbin > sewing thread spool
+bobby pin > hairpin
+boiled egg > egg
+bolo tie > bow tie
+bookcase > shelf
+booklet > magazine
+boom microphone > microphone
+bow > ribbon
+bow-tie > bow tie
+bowler hat > hat
+box > cardboard box
+boxing glove > glove
+boy > person
+briefcase > suitcase
+broach > brooch
+brussels sprouts > brussels sprout
+bubble gum > chewing gum
+bull > cow
+bullet train > train
+bulletproof vest > vest
+bunk bed > bed
+business card > credit card
+cab > car
+calf > cow
+camcorder > camera
+can > soda can
+candle holder > candle
+candy bar > chocolate bar
+cane > walking cane
+canister > jar
+cantaloup > cantaloupe
+cap > baseball cap
+cappuccino > coffee cup
+card > greeting card
+cardigan > shirt
+casserole > cooking pot
+cayenne > chili pepper
+cellular telephone > cell phone
+chicken > fried chicken
+chickpea > peas
+chili > chili pepper
+chinaware > plate
+chocolate cake > cake
+chocolate mousse > cake
+choker > necklace
+chopping board > cutting board
+chopstick > chopsticks
+cigarette case > cigarette pack
+clarinet > flute
+clasp > belt buckle
+cleansing agent > detergent bottle
+clementine > mandarin orange
+clip > clothespin
+clippers > nail clippers
+coat > jacket
+coat hanger > clothes hanger
+cocktail > drinking glass
+cocoa > coffee cup
+coffee > coffee cup
+coffee table > table
+coffeemaker > coffee maker
+coffeepot > coffee maker
+colander > strainer
+coleslaw > salad
+comic book > book
+cooking oil > cooking oil bottle
+corkboard > poster
+cornet > trumpet
+couch > sofa
+cowbell > small bell
+cowboy hat > hat
+crabmeat > crab
+cream > cream jar
+cream (cosmetic) > cream jar
+cream pitcher > pitcher
+crescent roll > croissant
+cricket ball > baseball
+crisp > potato chips
+crock pot > cooking pot
+crutch > walking cane
+cupboard > cabinet
+cushion > pillow
+dagger > pocketknife
+date > date fruit
+deck chair > chair
+detergent > detergent bottle
+diary > notebook
+die > dice
+digital clock > clock
+dining table > table
+dirt bike > motorcycle
+dish > plate
+dishrag > towel
+dishtowel > towel
+dishwasher detergent > detergent bottle
+dixie cup > paper cup
+dog collar > belt
+dollar > banknote
+doorknob > door handle
+doormat > rug
+doughnut > donut
+dress hat > hat
+dresser > cabinet
+duct tape > scotch tape
+duffel bag > backpack
+dumpster > trash can
+earrings > earring
+edible corn > corn
+egg roll > spring roll
+egg yolk > egg
+eggbeater > whisk
+eyepatch > masquerade mask
+face powder > powder compact
+facial tissue holder > tissue paper
+fan > electric fan
+fedora > hat
+file cabinet > cabinet
+fireplug > fire hydrant
+flip-flop > sandal
+flower arrangement > flower
+flute glass > wine glass
+folding chair > chair
+football > soccer ball
+football helmet > helmet
+footstool > stool
+fruit juice > orange juice
+futon > sofa
+garbage > trash can
+gelatin > jelly
+gift wrap > gift box
+girl > person
+glass > drinking glass
+gourd > pumpkin
+gravy boat > pitcher
+griddle > frying pan
+grocery bag > paper bag
+guacamole > avocado
+gull > bird
+hair drier > hair dryer
+hair spray > spray bottle
+hairnet > beanie
+halter top > shirt
+hand glass > mirror
+hand towel > towel
+handkerchief > napkin
+handle > door handle
+handsaw > saw
+hardback book > book
+headscarf > scarf
+headset > headphones
+heater > radiator
+high heels > shoe
+highchair > high chair
+hinge > door hinge
+horn > trumpet
+hot sauce > ketchup bottle
+houseplant > potted plant
+houseplants > potted plant
+hummus > soup
+icecream > ice cream
+identity card > id card
+igniter > lighter
+ipod > cell phone
+iron > clothes iron
+jean > trousers
+jeans > trousers
+jelly bean > candy
+jersey > shirt
+jet plane > airplane
+jewel > gemstone
+joystick > game controller
+jug > pitcher
+juice > orange juice
+keyboard > computer keyboard
+kitchen & dining room table > table
+kitchen sink > sink
+kitchen table > table
+kitchenware > cooking pot
+kitten > cat
+kleenex > tissue paper
+knob > door handle
+lamb > sheep
+lamb-chop > meat
+lampshade > lamp
+lantern > lamp
+laptop computer > laptop
+lasagna > noodles
+latch > door handle
+legging > trousers
+lego > lego brick
+legume > peas
+lemonade > orange juice
+letter opener > knife
+life jacket > vest
+lightbulb > light bulb
+liquor > alcohol bottle
+lotion > cream jar
+loveseat > sofa
+man > person
+mask > masquerade mask
+mat > rug
+measuring stick > ruler
+medicine > medicine bottle
+microwave oven > microwave
+milkshake > smoothie
+minivan > car
+mitten > glove
+mixer > blender
+mobile phone > cell phone
+money > banknote
+monitor > computer monitor
+monitor computer monitor > computer monitor
+motor scooter > motorcycle
+mouse > computer mouse
+mousepad > placemat
+musical instrument > guitar
+musical keyboard > piano
+nailfile > nail file
+necktie > tie
+notepad > notebook
+nut > dried nuts
+oar > paddle
+olive oil > cooking oil bottle
+omelet > egg
+packet > snack bag
+painting > picture frame
+pan > frying pan
+paper plate > plate
+paper towel > napkin
+paperback book > book
+parrot > bird
+passenger car > train
+passport > id card
+pasta > noodles
+patty > meat
+pea > peas
+pencil box > pencil case
+penny > coin
+pepper > bell pepper
+pickup truck > truck
+picnic table > table
+pigeon > bird
+pin > safety pin
+pinecone > pine cone
+pistol > gun
+pita > tortilla
+place mat > placemat
+plant > potted plant
+platter > plate
+pocket watch > wristwatch
+pole > stick
+polo shirt > shirt
+pony > horse
+pop > soda can
+postcard > greeting card
+pot > cooking pot
+pot holder > oven mitt
+potholder > oven mitt
+pouch > wallet
+power plugs and sockets > electrical outlet
+power shovel > shovel
+prawn > shrimp
+pressure cooker > cooking pot
+pudding > jelly
+puncher > hole punch
+puppy > dog
+quilt > blanket
+racket > tennis racket
+radio receiver > radio
+rag doll > doll
+raincoat > jacket
+ratchet > wrench
+razorblade > razor blade
+remote > remote control
+rib > meat
+rifle > gun
+rocking chair > chair
+salad plate > plate
+salsa > soup
+salt shaker > saltshaker
+satchel > handbag
+saucepan > cooking pot
+saucer > plate
+school bus > bus
+seagull > bird
+shaker > saltshaker
+shampoo > shampoo bottle
+sharpener > pencil sharpener
+sharpie > marker
+shaver > electric shaver
+shawl > scarf
+shears > garden shears
+sherbert > ice cream
+shopping bag > paper bag
+short pants > shorts
+shot glass > drinking glass
+shoulder bag > handbag
+shower cap > beanie
+ski > skis
+ski boot > boot
+ski parka > jacket
+sleeping bag > blanket
+snack > snack bag
+softball > baseball
+sombrero > hat
+soup bowl > bowl
+soup spoon > spoon
+soupspoon > spoon
+spectacles > glasses
+spice rack > spice jar
+sports ball > ball
+sports equipment > ball
+steak knife > knife
+step stool > stool
+stew > soup
+stirrer > drinking straw
+straw > drinking straw
+studio couch > sofa
+stylus > stylus pen
+submarine sandwich > sandwich
+subwoofer > speaker
+sugar bowl > bowl
+suit > jacket
+sunflower > flower
+sunhat > hat
+suspenders > belt
+sweat pants > trousers
+sweater > shirt
+sweatshirt > shirt
+swimwear > swimsuit
+tabasco sauce > ketchup bottle
+table lamp > lamp
+tag > badge
+tank top > shirt
+tap > faucet
+tape > scotch tape
+tart > pie
+teacup > cup
+teakettle > kettle
+telephone > cell phone
+telephoto lens > camera lens
+television camera > camera
+television set > television
+tennis racquet > tennis racket
+thermos bottle > thermos
+thread > sewing thread spool
+tiara > crown
+timer > alarm clock
+tinfoil > aluminium foil
+toaster oven > oven
+toilet tissue > toilet paper
+toolbox > plastic container
+trophy cup > trophy
+turkey > fried chicken
+turtleneck > shirt
+tv > television
+urn > vase
+visor > baseball cap
+vodka > alcohol bottle
+walkie talkie > walkie-talkie
+walking stick > walking cane
+wall clock > clock
+wall socket > electrical outlet
+washbasin > sink
+watch > wristwatch
+water cooler > water dispenser
+water faucet > faucet
+water jug > pitcher
+wedding cake > cake
+wedding ring > ring
+wet suit > swimsuit
+wheel > car
+wine > wine glass
+wine bottle > alcohol bottle
+wineglass > wine glass
+wok > frying pan
+woman > person
+wristband > bracelet
+wristlet > bracelet
+= coffee cup, cup, drinking glass, mug, paper cup, sippy cup, wine glass
+= baby bottle, beer bottle, bottle, water bottle
+= kitchen knife, knife, pocketknife
+= crayon, marker, pen, pencil
+= action figure, doll, figurine, lego brick, rattle, rubber duck, stuffed animal, teddy bear, toy, toy airplane, toy animal, toy block, toy car, toy train
+= ladle, measuring cup, spoon, wooden spoon
+= glasses, goggles, sunglasses
+= ball, baseball, basketball, golf ball, ping-pong ball, rugby ball, soccer ball, tennis ball, volleyball
+= bagel, cake, cookie, cupcake, donut, muffin, pancake, pastry, pie, waffle
+= baguette, bread, bun, croissant, hamburger, hot dog, sandwich, toast
+= apple, cherry, peach, plum, pomegranate, tomato
+= grapefruit, lemon, lime, orange
+= backpack, handbag, paper bag, plastic bag, suitcase
+= bowl, plate, tray
+= aerosol can, soda can, tin can
+= electrical outlet, power plug
+= candy, chocolate bar, lollipop
+= bracelet, earring, necklace, ring
+= alarm clock, clock, wristwatch
+= mirror, picture frame, poster
+= flower, flowerpot, potted plant, vase
+= camera, webcam
+= napkin, tissue paper, toilet paper, towel
+= baseball cap, hat, helmet
+= desk, table
+= chair, high chair, sofa
+= fried chicken, ham, meat, sausage
+= earphone, headphones
+= cell phone, tablet computer
+= bow tie, scarf, tie
+= computer monitor, laptop, television
+= dress, jacket, shirt
+= candy, chocolate bar, cookie, cracker, french fries, popcorn, potato chips, pretzel, snack bag
+= baseball cap, beanie, hat, headband
+= coaster, placemat, table, tablecloth
+= alcohol bottle, beer bottle, bottle, cooking oil bottle, ketchup bottle, soy sauce bottle
+= boot, sandal, shoe, slipper
+= cardboard box, carton, crate, gift box
+= cabinet, drawer, shelf
+= mandarin orange, orange
+= cup, thermos
+= bread, burrito, taco, tortilla
+= handbag, tote bag, wallet
+= jacket, shirt, vest
+= cream jar, jar, spice jar
+= electric toothbrush, toothbrush
+= highlighter, marker, stylus pen
+= bouquet, flower

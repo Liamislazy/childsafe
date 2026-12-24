@@ -65,6 +65,10 @@ bánh vòng, bánh ngọt), hoặc, chỉ khi YOLO không gọi tên gì, khi b�
 NGUY HIỂM hay dao/kéo/nĩa trong tay. Cơm, bún, phở và phần lớn món Việt không có trong danh sách
 COCO nên không được coi là đồ ăn. Ngưỡng là giá trị khởi đầu, chưa tinh chỉnh.
 
+**Tên chi tiết hơn** (`many_names`, từ 24/12/2026): vật gần tay hoặc miệng được đọc thêm một tên trong danh sách
+693 tên tiếng Việt, nhờ file `names.pt` cạnh `best.pt`. Tên này để người xem đọc; nó chỉ hạ mức cho đồ ăn mềm mà YOLO
+không có tên (bánh mì, mì...) và bỏ im lặng cho vật nguy hiểm bị gọi là cốc hay muỗng. Chi tiết: [ten_vat.md](ten_vat.md).
+
 **Mọi vật không phải đồ ăn ở sát miệng là NGUY HIỂM** (`rules.any_object_danger: true`, quyết định
 05/12/2026): cùng điều kiện bằng chứng như dao (vùng vật đáng tin, ở gần miệng ≥ 0,5 s).
 Từ 23/12/2026 có ngoại lệ (`object_harm`): cốc và tô không báo gì, chai, muỗng, ly, thú bông, sách
@@ -249,6 +253,17 @@ nắm tay che mất tay, hoặc vật ngậm ở miệng mà tay để chỗ kh�
   đó và không to quá `mouth_claim_max_size_face_widths` bề rộng mặt, được gán cho
   người đó (`mouth_claimed` trong log). Khoảng cách vẫn đo từ mask đến miệng; các
   cổng mask đáng tin, mask ổn định và dwell giữ nguyên. Hai người cùng gần thì không gán.
+- `quality.mouth_decides_owner` (từ 24/12/2026): khi tay của nhiều người cùng ở gần
+  một vật, vật thuộc về người có miệng ở sát nó (cùng hai giới hạn trên), dù tay ai
+  đang gần hơn. Vật nằm giữa hai người mà không phải dao, kéo, nĩa thì không còn
+  khóa cảnh báo của cả hai. Trước đó, bé ngậm bàn chải cạnh ba mẹ không có báo gì.
+- `quality.mouth_claim_small_face_widths`: vật nhỏ (≤ 1,5 bề rộng mặt) ở sát miệng chỉ
+  cần một phần mười nằm trong hộp người, và chỉ khi không ai giữ được hơn nửa vật.
+  Lý do: với người cúi trên bàn, YOLO hay chỉ khoanh phần thân trên. Đo trên ảnh phát
+  triển (mỗi ảnh chiếu đứng yên như một đoạn video ngắn, cả hai thay đổi cùng lúc):
+  ảnh cần báo được báo từ 39 lên 44 trên 122; ảnh không có gì gần miệng mà vẫn báo từ
+  40 lên 42 trên 250, hai ảnh thêm đều vì dao hoặc nĩa cầm trên tay.
+  Bộ mô hình nhẹ (yolo11n, MobileNet): từ 28 lên 33 trên 122 và từ 12 lên 13 trên 120.
 - `detector.roi_mouth_without_hand`: người không thấy tay vẫn được quét phóng to
   một ô vuông `roi_mouth_scale` bề rộng mặt quanh miệng.
 - `start_web_demo.ps1 -Accurate` chọn YOLO11m-seg khi có GPU CUDA. KHÔNG bật mặc định: trên

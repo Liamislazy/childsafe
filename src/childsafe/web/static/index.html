@@ -731,8 +731,14 @@ const pruneLabels = now => { labelTracks = labelTracks.filter(tr => now - tr.las
 // evidence) keeps the classifier's name.
 const CLASSIFIER_KINDS = new Set(['knife', 'fork', 'spoon', 'scissors', 'sports ball', 'teddy bear',
                                   'apple', 'banana', 'orange']);
-const heldName = (classifierName, yoloLabel) =>
-  !yoloLabel || CLASSIFIER_KINDS.has(yoloLabel) ? classifierName : yoloLabel;
+// The server adds Vietnamese names: object_name (the finer name of vision/many_names.py when `finer`, else YOLO's) and
+// class_name (the classifier's). Simulated scenes have only class and yolo_label.
+const heldName = (person, unsure = '') => {
+  const byClassifier = !person.yolo_label || CLASSIFIER_KINDS.has(person.yolo_label);
+  if (person.object_name && (person.finer || !byClassifier || !person.class_name)) return person.object_name;
+  if (!byClassifier) return person.yolo_label;
+  return person.class || person.class_name ? (person.class_name || person.class) + unsure : person.object || 'chưa rõ loại';
+};
 
 // With no risk found, "BÌNH THƯỜNG" is only claimed when the camera actually sees: nobody in view,
 // a person whose face is not found, or an unobservable image all read "KHÔNG KẾT LUẬN" instead.
@@ -777,7 +783,7 @@ function renderRuntime(res) {
   for (const person of res.people) {
     // Missing values vote too, so a single missed frame does not blank the line.
     const objectName = stableLabel('object'+person.track_id,
-      person.object_localized ? heldName(person.class || person.object || 'chưa rõ loại', person.yolo_label) : 'chưa có', now, used);
+      person.object_localized ? heldName(person) : 'chưa có', now, used);
     const yoloGuess = stableLabel('yolo'+person.track_id, person.object_localized ? person.yolo_label : '', now, used);
     const [className, classStatus] = stableLabel('class'+person.track_id,
       (person.class || 'chưa có')+'|'+person.status, now, used).split('|');
@@ -867,14 +873,13 @@ function draw(res, cv = $("overlay"), key = '') {
   if (person.box) { const [x,y]=P(person.box); ctx.fillStyle='#ffffff'; ctx.fillText('ID '+person.id+' · '+(person.age_name || 'chưa rõ tuổi'),x,y+15); }
   }
   // The object held by a person is labelled with our classifier's name when YOLO sees a kind of
-  // object the classifier knows (heldName), else with YOLO's label; other boxes keep YOLO's COCO
-  // guess. All are smoothed by stableLabel.
+  // object the classifier knows (heldName), else with the finer name or YOLO's. All are smoothed by stableLabel.
   const iou = boxIou, now = performance.now(), used = new Set();
   const held = res.people.filter(p => p.object_box && p.class);
   // Food is labelled plainly "đồ ăn", whether held (server's food decision) or just seen by YOLO.
   const isFood = label => (info?.food_labels || []).includes(label);
   const named = (p, yoloLabel) => p.food || isFood(yoloLabel) ? 'đồ ăn'
-    : heldName(p.class + (p.status === 'uncertain' ? ' (chưa chắc)' : ''), yoloLabel);
+    : heldName({...p, yolo_label: yoloLabel}, p.status === 'uncertain' ? ' (chưa chắc)' : '');
   const box = (b, text, color) => {
     const [a, c] = [P(b), P([b[2], b[3]])];
     ctx.strokeStyle='#f0a92b'; ctx.lineWidth=2; ctx.strokeRect(a[0],a[1],c[0]-a[0],c[1]-a[1]);
@@ -884,7 +889,7 @@ function draw(res, cv = $("overlay"), key = '') {
     const owner = held.find(p => iou(p.object_box, object.box) > .8);
     box(object.box, owner ? stableLabel('held'+key, named(owner, object.label), now, used, object.box)
                           : isFood(object.label) ? stableLabel('yolo'+key, 'đồ ăn', now, used, object.box)
-                          : 'YOLO: '+stableLabel('yolo'+key, object.label, now, used, object.box),
+                          : stableLabel('yolo'+key, object.name || object.label, now, used, object.box),
         owner ? '#ffffff' : '#f0a92b');
     if (object.mask.length) { ctx.beginPath(); object.mask.forEach((point,i)=>{ const [x,y]=P(point); i ? ctx.lineTo(x,y) : ctx.moveTo(x,y); }); ctx.closePath(); ctx.stroke(); }
   }

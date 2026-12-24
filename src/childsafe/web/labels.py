@@ -1,6 +1,7 @@
 """Presentation labels; numerical evidence and replay reasons remain unchanged."""
 from childsafe.alerts.processor import HARMLESS_REASON, WATCH_REASON
 from childsafe.vision.names import UNCLEAR
+from childsafe.vision.vocabulary import vietnamese
 
 REASONS = {
     'hand near face; no localized object evidence':'Tay gần mặt; chưa định vị được vật, không đủ để phát cảnh báo',
@@ -49,6 +50,22 @@ FOOD_NAMES = {'banana':'chuối', 'apple':'táo', 'sandwich':'bánh mì kẹp', 
 def shown_name(label):
     """A detector name for the screen. An object whose name YOLO can hardly know says so instead of guessing."""
     return 'vật chưa rõ' if label == UNCLEAR else label
+
+
+def object_name(label, finer=''):
+    """The Vietnamese name of an object: the finer one when there is one, else YOLO's."""
+    return vietnamese(finer) if finer else shown_name(label) if label == UNCLEAR else vietnamese(label or '')
+
+
+# The crop classifier's own rough classes. 'other' says nothing a parent could use.
+CLASS_NAMES = {'knife':'con dao', 'fork':'cái nĩa', 'spoon':'cái muỗng', 'scissors':'cái kéo', 'pen':'bút', 'coin':'đồng xu',
+               'ball':'quả bóng', 'toy':'đồ chơi', 'fruit':'trái cây', 'food':'đồ ăn', 'socket':'ổ điện', 'sockets':'ổ điện',
+               'heater':'máy sưởi', 'babyitems':'đồ em bé', 'other':''}
+
+
+def food_name(food):
+    return FOOD_NAMES.get(food) or vietnamese(food)
+
 
 AGE_GROUPS = {'adult':'người lớn', 'child':'trẻ em', 'unknown':'chưa rõ tuổi'}
 

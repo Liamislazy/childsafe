@@ -19,6 +19,9 @@ class Detection:
     confidence: float
     mask: np.ndarray | None = None  # full-image binary mask (objects only; people use the box)
     source: str = 'primary'
+    name: str = ''                  # a finer name from configs/ten_vat.txt (vision/many_names.py), '' when unsure
+    name_conf: float = 0.
+    kind: str = ''                  # 'food' or 'hazard' when the finer names agree on it
 
 
 def _pick_device(device):
