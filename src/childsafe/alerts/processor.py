@@ -93,6 +93,22 @@ class AlertProcessor:
         caution_s = cfg['rules'].get('caution_evidence_s', .15)
         self.candidate_vote = TimeWindow(max(tc.get('window_s',10/30), caution_s),
                                          caution_s,tc.get('max_gap_s',.25))
+        rc = cfg.get('rules', {})
+        self.cusum = None
+        if rc.get('cusum_enabled', False):
+            from childsafe.alerts.cusum import CUSUMConfig, SequentialHazardCUSUM
+            self.cusum = SequentialHazardCUSUM(CUSUMConfig(
+                d_near=tc['d_enter'], d_far=tc['d_exit'],
+                h_caution=float(rc.get('cusum_h_caution', 0.85)),
+                h_danger=float(rc.get('cusum_h_danger', 1.65)),
+                max_gap_s=float(tc.get('max_gap_s', 0.5)),
+            ))
+        self.conformal_monitor = None
+        gate_spec = cfg.get('calibration', {}).get('conformal_gate')
+        if gate_spec:
+            from childsafe.classifier.conformal import ObjectConformalGate, OnlineConformalMonitor
+            gate = ObjectConformalGate(**gate_spec) if isinstance(gate_spec, dict) else ObjectConformalGate.load(gate_spec)
+            self.conformal_monitor = OnlineConformalMonitor(gate)
         self.reset()
 
     def reset(self, keep_held_sharp=False):
@@ -101,6 +117,10 @@ class AlertProcessor:
         webcam test)."""
         self.filter.reset(); self.speed_filter.reset(); self.hyst.reset(); self.vote.reset()
         self.candidate_vote.reset()
+        if getattr(self, 'cusum', None) is not None:
+            self.cusum.reset()
+        if getattr(self, 'conformal_monitor', None) is not None:
+            self.conformal_monitor.reset()
         self.frame = 0
         self.prev_d = self.prev_t = None
         self.last_face_t = self.last_d = None
@@ -157,6 +177,8 @@ class AlertProcessor:
         if self.last_step_t is not None and not gap_ok:
             self.filter.reset(); self.speed_filter.reset(); self.hyst.reset(); self.vote.reset()
             self.candidate_vote.reset()
+            if getattr(self, 'cusum', None) is not None:
+                self.cusum.reset()
             self.prev_d = self.prev_t = None
             self.confirmed_dwell = 0.
             self.prev_confirmed = False
@@ -279,6 +301,15 @@ class AlertProcessor:
         else:
             status, p_unsafe = "unsafe", 1.0
 
+        conformal_info = dict(conformal_decision='', domain_shift_active=False, shift_margin=0.0)
+        if getattr(self, 'conformal_monitor', None) is not None and not _isnan(p_unsafe):
+            cm = self.conformal_monitor.update(p_unsafe)
+            conformal_info = dict(conformal_decision=cm['decision'],
+                                  domain_shift_active=bool(cm['domain_shift_active']),
+                                  shift_margin=float(cm['shift_margin']))
+            if status == 'safe' and not cm['safe_allowed']:
+                status = 'uncertain'
+
         hazard = assess_hazard(obj_class,status,self.cfg,self.c.object_gate)
         hazard_source = 'classifier' if hazard.status == 'known_hazard' else 'none'
         detected_hazard = detector_hazard(f, self.cfg) if modern and self.c.object_gate else None
@@ -321,16 +352,33 @@ class AlertProcessor:
         risk_dwell = dwell - self.quiet_dwell if confirmed else 0.
         long_enough = risk_dwell+1e-6 >= rc['dwell_danger_s']      # four steps of 0.1 s add up to 0.39999...
 
+        cusum_info = dict(cusum_stat=math.nan, cusum_llr=math.nan, cusum_level=0)
+        if getattr(self, 'cusum', None) is not None:
+            cusum_eligible = (visible and not calm and d is not None
+                              and (not modern or f.get('proximity_evidence', False))
+                              and (high_category or any_object))
+            aperture = f.get('mouth_aperture', math.nan)
+            c_out = self.cusum.step(
+                t,
+                d_object=d if cusum_eligible else math.nan,
+                p_unsafe=p_unsafe if not _isnan(p_unsafe) else math.nan,
+                mouth_aperture=float(aperture) if not _isnan(aperture) else math.nan,
+                approach_speed=speed if d is not None else 0.0,
+            )
+            cusum_info = dict(cusum_stat=c_out['cusum_stat'], cusum_llr=c_out['cusum_llr'], cusum_level=c_out['level'])
+
         # ---- D3 alert matrix ------------------------------------------------------------
         level, reason = NORMAL, ""
         if calm:
             pass
-        elif near:
-            if (high_category and long_enough
+        elif near or (cusum_info['cusum_level'] >= 2 and near_frame and visible
+                      and (not modern or f.get('proximity_evidence', False))):
+            cusum_ready = cusum_info['cusum_level'] >= 2 and near_frame and (not modern or f.get('proximity_evidence', False))
+            if (high_category and (long_enough or cusum_ready)
                     and (not modern or f.get('proximity_evidence', False))):
                 level, reason = DANGER, ("detected hazard near mouth in image" if hazard_source == 'detector'
                                          else "unsafe object near mouth in image")
-            elif any_object and long_enough and f.get('proximity_evidence', False):
+            elif any_object and (long_enough or cusum_ready) and f.get('proximity_evidence', False):
                 level, reason = DANGER, 'non-food object near mouth'
             elif status in ("unsafe", "uncertain", "none"):
                 level, reason = CAUTION, f"{status} object near mouth"
@@ -338,6 +386,8 @@ class AlertProcessor:
                 level, reason = CAUTION, "object near mouth; category does not establish safety"
             elif status == "safe" and dwell >= rc["dwell_safe_caution_s"]:
                 level, reason = CAUTION, "safe object at mouth for long"   # safe objects cap at caution
+        elif cusum_info['cusum_level'] >= 1 and d is not None and not calm and (high_category or any_object):
+            level, reason = CAUTION, "cusum sequential hazard approaching"
         elif (self.c.approach and d is not None and status == "unsafe" and ttc < rc["ttc_caution_s"]
               and d < self.cfg["cascade"]["d_far"]):
             level, reason = CAUTION, "unsafe object approaching"
@@ -456,4 +506,8 @@ class AlertProcessor:
                 'hazard_policy_version':hazard.policy_version if modern else 'legacy-dataset-v1',
                 'last_evidence_t': self.last_evidence_t, 'held': held or caution_held, 'end_reason': end_reason,
                 'food': food, 'eating': eating, 'object_harm': harm, 'quiet': quiet,
+                'cusum_stat': cusum_info['cusum_stat'], 'cusum_llr': cusum_info['cusum_llr'],
+                'conformal_decision': conformal_info['conformal_decision'],
+                'domain_shift_active': conformal_info['domain_shift_active'],
+                'shift_margin': conformal_info['shift_margin'],
                 'green': level == NORMAL and quality == 'observable'}

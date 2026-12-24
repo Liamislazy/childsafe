@@ -217,3 +217,74 @@ def test_head_recovery_roundtrip_clahe_and_people_integration():
                        {'zoom': False, 'head_recovery': True, 'head_recovery_angles': (0.0,)})
     assert lm.face is not None and lm.head_recovery_found is True
     assert 400 <= lm.face[:, 0].mean() <= 700 and 100 <= lm.face[:, 1].mean() <= 600
+
+
+def test_alert_processor_opt_in_cusum_and_conformal_gate(tmp_path):
+    from childsafe.alerts.processor import AlertProcessor
+    from childsafe.config import load_config
+
+    gate = ObjectConformalGate(alpha=0.05, delta=0.05, n_unsafe_objects=50, quantile_score=0.88,
+                               safe_pass_max=0.12, danger_min=0.60, baseline_entropy=0.20)
+    gate_path = tmp_path / 'conformal_gate.json'
+    gate.save(gate_path)
+
+    cfg_base = load_config()
+    cfg_opt = load_config()
+    cfg_opt['rules']['cusum_enabled'] = True
+    cfg_opt['calibration']['conformal_gate'] = str(gate_path)
+
+    p_base, p_opt = AlertProcessor(cfg_base), AlertProcessor(cfg_opt)
+
+    def _feat(t, d, aperture=0.30):
+        return dict(
+            schema_version=2, t=t, face_ok=1, hand_ok=1, mouth_visible=True,
+            frame_valid=True, source_ok=True, detector_ok=True, classifier_ok=True,
+            association_ambiguous=False, object_present=True, proximity_evidence=True,
+            object_d_relative=d, candidate_object_d_relative=d, d_face_width=d,
+            object_label='knife', object_conf=0.85, mouth_aperture=aperture,
+        )
+
+    # Fast intentional approach with opening mouth: CUSUM reaches DANGER in 0.25s (before fixed 0.40s dwell)
+    obj_unsafe = dict(p_unsafe_raw=0.92, p_unsafe_cal=0.92, obj_class='knife', obj_conf=0.90, p_unknown_cal=0.02)
+    base_danger_t = opt_danger_t = None
+    for i, d in enumerate([0.45, 0.30, 0.20, 0.14, 0.10, 0.08, 0.08]):
+        t = i * 0.08
+        r0 = p_base.step(_feat(t, d), obj_unsafe)
+        r1 = p_opt.step(_feat(t, d), obj_unsafe)
+        if r0['level'] == 2 and base_danger_t is None:
+            base_danger_t = t
+        if r1['level'] == 2 and opt_danger_t is None:
+            opt_danger_t = t
+    assert opt_danger_t is not None and (base_danger_t is None or opt_danger_t < base_danger_t)
+
+    # Conformal gate downgrades borderline p_unsafe=0.22 (which fixed 0.70 threshold calls 'safe') to 'uncertain'
+    p_opt.reset()
+    obj_borderline = dict(p_unsafe_raw=0.22, p_unsafe_cal=0.22, obj_class='toy', obj_conf=0.78, p_unknown_cal=0.05)
+    r_conf = p_opt.step(_feat(5.0, 0.80, aperture=0.05), obj_borderline)
+    assert r_conf['obj_status'] == 'uncertain' and r_conf['conformal_decision'] == 'uncertain'
+
+
+def test_calibrate_conformal_everyday_object_vs_image_comparison():
+    import importlib.util
+    from pathlib import Path
+    import pandas as pd
+    root = Path(__file__).resolve().parents[1]
+    spec = importlib.util.spec_from_file_location('cal_conf', root / 'scripts/calibrate_conformal_everyday.py')
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+
+    rng = np.random.default_rng(7)
+    rows = []
+    for obj in range(80):
+        unsafe = obj < 40
+        base = rng.uniform(0.60, 0.96) if unsafe else rng.uniform(0.02, 0.35)
+        for v in range(4):
+            p = float(np.clip(base - (0.18 if unsafe and v == 0 else 0.0) + rng.normal(0, 0.03), 0.001, 0.999))
+            rows.append(dict(source='everyday', part='dev', obj_id=f'o{obj}', category='knife' if unsafe else 'cup',
+                             y_unsafe=unsafe, p_unsafe=p))
+    df = pd.DataFrame(rows)
+    pac_gate, summ = mod.fit_and_compare(df, {'dev': df}, alpha=0.05, delta=0.05)
+    assert pac_gate.safe_pass_max <= summ['gates']['image_conformal']['safe_pass_max']
+    ev = summ['evaluations']['dev']
+    assert ev['object_pac_conformal_a0.05_d0.05']['unsafe_miss_rate_object'] <= ev['image_conformal_a0.05']['unsafe_miss_rate_object']
+

@@ -80,6 +80,8 @@ train:
 calibration:
   n_bins: 15
   reject_threshold: 0.70    # calibrated max prob below this -> "uncertain"
+  # Opt-in object-level PAC conformal gate JSON (scripts/calibrate_conformal_everyday.py) + online shift monitor.
+  conformal_gate: null
 
 landmarks:
   normalizer: face_width    # face_width | inter_eye | hand_size (B1 compares all three)
@@ -225,6 +227,10 @@ phone_alerts:
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger
   dwell_danger_s: 0.4       # near for at least this long before danger (0.5 until 23/12/2026)
+  # Opt-in continuous-time CUSUM sequential hazard detector (alerts/cusum.py); off by default until tuned on dev.
+  cusum_enabled: false
+  cusum_h_caution: 0.85
+  cusum_h_danger: 1.65
   dwell_safe_caution_s: 3.0 # legacy CSV only; modern proximity requests caution regardless of category
   ttc_caution_s: 0.8        # unsafe object approaching with time-to-contact below this -> caution
   # A hand-crop guess is diagnostic only; save CPU by disabling it in the live profile.
@@ -278,8 +284,8 @@ runtime:
   primary_person_only: false # opt-in (--single-person): follow only the largest person; not for doll/child-next-to-adult tests
   identity_hold_s: 3.0       # retain model/ID across slow frames; does not extend risk evidence
   full_speed: true          # Windows: do not let it slow the app down in the background (runtime/resources.py)
-  # Two-camera web combination policy: 'or' (default, higher level wins) or 'failover' (camera 2
-  # takes over when camera 1 cannot judge the scene or spots a held sharp object, avoiding 2x overlap FA).
+  # Two-camera web combination policy: 'or' (default, higher level wins), 'failover' (camera 2
+  # takes over when camera 1 cannot judge the scene), or 'stereo_failover' (failover + confirmed 3-D stereo veto).
   two_camera_policy: or
   stale_frame_s: 0.5         # an answer older than this is thrown away
   extra_work_s: 0.25        # no second looks (zoom crop, second network, hand retry) once a picture is this old

@@ -1,6 +1,6 @@
-# Hướng dẫn chạy nhanh từng bước (24/12/2026 → 15/01/2027 & bản thi chung kết)
+# Hướng dẫn chạy nhanh từng bước (24/12/2026 → 15/01/2027)
 
-*Tài liệu lệnh thực hành PowerShell copy-paste cho Khoa và Lâm, bám đúng lộ trình 2 giai đoạn: `v1.0-submit` (chốt hồ sơ nộp Bộ ≤ 15/01/2027) và `v2.0-finals` (nâng cấp tiếp sau 15/01 cho vòng thi trực tiếp).*
+*Tài liệu lệnh thực hành PowerShell copy-paste cho Khoa và Lâm. **Lưu ý quy chế mới (24/12):** ViSEF không cho phép tiếp tục nghiên cứu/cải tiến sau hạn nộp 15/01/2027 — vì vậy toàn bộ nâng cấp phần mềm, mô hình Colab Pro và đo kiểm `dev` phải hoàn tất và khóa chậm nhất **03/01/2027**, chấm độc lập xong **08/01**, kết thúc nghiên cứu **09/01/2027**.*
 
 ---
 
@@ -97,7 +97,7 @@ $env:CHILDSAFE_NOTIFY_TOKEN = "<ALERT_TOKEN_CUA_BAN>"
     --cam1 0 --cam2 1 --calibration outputs/stereo/B1.json `
     --notify
 ```
-*(Muốn so A/B trên `dev` với các cơ chế phục hồi góc cao/tối vừa bổ sung, thêm cờ `--head-recovery` và/hoặc `--upper-body-roi`.)*
+*(Muốn so A/B trên `dev` trước ngày khóa 03/01 với các đột phá phần mềm vừa nối vào runtime, thêm các cờ tùy chọn `--head-recovery`, `--upper-body-roi`, `--cusum` và/hoặc `--conformal-gate outputs/everyday/live_gpu/conformal_gate.json`.)*
 
 ### Bước 4.3 — Gộp & kiểm toán toàn tập `dev` (trước 03/01) và `test` (07–08/01, chấm đúng 1 lần)
 ```powershell
@@ -118,8 +118,10 @@ Công cụ `pool_live_eval.py` tự động kiểm toán 4 điều kiện (khôn
 # Chế độ chuẩn (mặc định giữ nguyên hành vi hiện có)
 .venv\Scripts\python scripts\web_demo.py --no-age-filter
 
-# Chế độ bật thử chính sách failover 2 camera + phục hồi góc cao/tối (chỉ dùng cho bản chốt nếu vượt trội trên dev)
-.venv\Scripts\python scripts\web_demo.py --no-age-filter --two-cam-policy failover --head-recovery --upper-body-roi
+# Chế độ bật thử đầy đủ đột phá (chỉ giữ trên bản chốt nếu thắng đối chứng trên dev trước 03/01)
+.venv\Scripts\python scripts\web_demo.py --no-age-filter `
+    --two-cam-policy stereo_failover --head-recovery --upper-body-roi --cusum `
+    --conformal-gate outputs/everyday/live_gpu/conformal_gate.json
 ```
 
 ---
@@ -130,5 +132,4 @@ Công cụ `pool_live_eval.py` tự động kiểm toán 4 điều kiện (khôn
 - **04–06/01/2027:** Thu tập `test` độc lập ($\ge 5$ người lớn khác `dev`, $\ge 60$ phút âm tính đời thường/ăn uống/chồng hình giả).
 - **07–08/01/2027:** Chạy `pool_live_eval.py --split test` **đúng 1 lần**, chốt số liệu báo cáo.
 - **09/01/2027:** Dừng phần nghiên cứu đưa vào hồ sơ nộp Bộ; điền đầy đủ cột **"Nhóm đã làm"** trong `docs/visef/nhat_ky_ai.md` (không để trống ô nào).
-- **12/01/2027 → ≤ 15/01/2027:** Bàn giao trường, kiểm tra lại toàn bộ hồ sơ và nộp Bộ.
-- **16/01/2027 trở đi (`v2.0-finals`):** Tiếp tục nâng cấp kỹ thuật (nối CUSUM + độ há miệng, Conformal PAC/ACI vào runtime, mở rộng thêm dữ liệu & phần cứng mượn được) với bảng số liệu ghi rõ `v1.0 (hồ sơ nộp 15/01)` vs `v2.0 (cải tiến sau nộp)`.
+- **12/01/2027 → ≤ 15/01/2027:** Bàn giao trường, kiểm tra lại toàn bộ hồ sơ và nộp Bộ. **Không chỉnh sửa mã, ngưỡng hay chạy nghiên cứu bổ sung sau khi đã nộp hồ sơ**; chỉ luyện trình bày poster và diễn tập demo trên đúng bản mã đã khóa.

@@ -284,6 +284,10 @@ def main():
                     help='enable opt-in upper-head CLAHE + roll face recovery (A/B test on dev)')
     ap.add_argument('--upper-body-roi', action='store_true',
                     help='enable opt-in upper-body YOLO ROI fallback when face and hands are missed')
+    ap.add_argument('--cusum', action='store_true',
+                    help='enable opt-in continuous-time CUSUM + mouth-aperture sequential hazard detector')
+    ap.add_argument('--conformal-gate', type=Path, default=None,
+                    help='optional calibrated object-level PAC conformal_gate.json')
     ap.add_argument('--show-alerts', action='store_true', help='debug only; disables blind labeling mode')
     ap.add_argument('--notify', action='store_true', help='forward alerts to saved real PhoneNotifier service')
     ap.add_argument('--notify-url', default='')
@@ -304,6 +308,12 @@ def main():
         cfg.setdefault('landmarks', {})['head_recovery'] = True
     if args.upper_body_roi:
         cfg.setdefault('detector', {})['roi_upper_body_fallback'] = True
+    if args.cusum:
+        cfg.setdefault('rules', {})['cusum_enabled'] = True
+    if args.conformal_gate:
+        if not args.conformal_gate.is_file():
+            raise SystemExit(f'--conformal-gate file not found: {args.conformal_gate}')
+        cfg.setdefault('calibration', {})['conformal_gate'] = str(args.conformal_gate.resolve())
     configure_runtime(cfg)
     ckpt = args.ckpt or live_checkpoint()
     two_camera = args.cam2 is not None
@@ -465,7 +475,8 @@ def main():
         kind=args.kind, consent_confirmed=bool(args.consent_confirmed), blind=blind,
         two_camera=two_camera, calibration=str(args.calibration) if args.calibration else '',
         notify_enabled=bool(args.notify), head_recovery=bool(args.head_recovery),
-        upper_body_roi=bool(args.upper_body_roi),
+        upper_body_roi=bool(args.upper_body_roi), cusum_enabled=bool(args.cusum),
+        conformal_gate=str(args.conformal_gate) if args.conformal_gate else '',
         recorded_at=datetime.datetime.now().isoformat(timespec='seconds'),
         provenance=first.provenance,
     )
