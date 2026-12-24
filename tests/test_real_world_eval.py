@@ -19,6 +19,7 @@ def _load(name):
 
 live = _load('live_eval_session')
 real = _load('evaluate_real_objects')
+pool = _load('pool_live_eval')
 
 
 def test_blind_label_tracker_records_clean_intervals():
@@ -138,3 +139,95 @@ def test_evaluate_real_objects_breaks_down_by_class_condition_and_size(tmp_path)
 
     md = real.format_markdown(summary)
     assert 'Đánh giá độ tụt miền' in md and '`dim`' in md and '`<=60px`' in md
+
+
+def _write_live_session(root: Path, split: str, sid: str, *, subject: str, condition: str,
+                        consent: bool = True, blind: bool = True, cfg_hash: str = 'cfg1',
+                        cam1_unobs_rescue: bool = False, cam2_false_overlap: bool = False,
+                        with_delivery: bool = False):
+    import json
+    folder = root / split / sid
+    folder.mkdir(parents=True, exist_ok=True)
+    t = np.arange(0.0, 20.0, 0.2)
+    n = len(t)
+    level1 = np.zeros(n, int)
+    level2 = np.zeros(n, int)
+    obs1 = np.full(n, 'observable', dtype=object)
+    obs2 = np.full(n, 'observable', dtype=object)
+    reason1 = np.full(n, '', dtype=object)
+    veto_both = np.zeros(n, int)
+    span = lambda a, b: (t >= a - 1e-9) & (t < b - 1e-9)
+
+    if cam1_unobs_rescue:
+        obs1[span(2, 5)] = 'unobservable'
+        level2[span(2, 5)] = 2
+    else:
+        level1[span(2, 5)] = 2
+        reason1[span(2, 5)] = 'non-food object near mouth'
+    if cam2_false_overlap:
+        level2[span(10, 13)] = 2
+
+    lvl_fo, rescued = zip(*(live.failover_level(l1, o1, l2, o2) for l1, o1, l2, o2 in zip(level1, obs1, level2, obs2)))
+    log = pd.DataFrame(dict(
+        t=t, level1=level1, level2=level2, obs1=obs1, obs2=obs2,
+        level_failover=list(lvl_fo), level_or=np.maximum(level1, level2),
+        b_rescued_unobservable=[int(r) for r in rescued],
+        reason1=reason1, mode='both', verdict_anchor='unknown', reason_anchor='',
+        veto_both=veto_both, veto_anchor=veto_both,
+    ))
+    labels = pd.DataFrame([
+        dict(start=2.0, end=5.0, label='unsafe_mouthing', activity='prop_near_mouth'),
+        dict(start=8.0, end=18.0, label='overlap_far', activity='2d_overlap_far'),
+    ])
+    meta = dict(
+        session_id=sid, split=split, subject=subject, condition=condition,
+        kind='adult', consent_confirmed=consent, blind=blind, two_camera=True,
+        provenance=dict(code_sha256='code1', config_sha256=cfg_hash, classifier_sha256='clf1', detector_sha256='det1'),
+    )
+    (folder / 'session_meta.json').write_text(json.dumps(meta), encoding='utf-8')
+    log.to_csv(folder / 'log_su_kien.csv', index=False)
+    labels.to_csv(folder / 'nhan.csv', index=False)
+    if with_delivery:
+        pd.DataFrame([
+            dict(sent_at='10:00:00', level=2, upload_s=0.2, seen_after_s=1.2, acked_after_s=3.5, reminders=0),
+            dict(sent_at='10:01:00', level=2, upload_s=0.2, seen_after_s=2.4, acked_after_s=6.5, reminders=0),
+        ]).to_csv(folder / 'delivery.csv', index=False)
+
+
+def test_pool_live_eval_pools_clean_disjoint_sessions_and_phone_latencies(tmp_path):
+    _write_live_session(tmp_path, 'dev', 'dev_01', subject='S1', condition='dim_table', cam1_unobs_rescue=True, cam2_false_overlap=True, with_delivery=True)
+    _write_live_session(tmp_path, 'dev', 'dev_02', subject='S2', condition='bright_sofa', cam1_unobs_rescue=False, cam2_false_overlap=False, with_delivery=True)
+    _write_live_session(tmp_path, 'test', 'test_01', subject='S3', condition='dim_table')
+
+    rep = pool.pool_split(tmp_path, 'dev')
+    assert rep['audit']['audit_ok'] is True
+    assert rep['audit']['subject_count'] == 2
+    assert rep['audit']['subject_overlap_with_other_split'] == []
+    assert rep['pooled']['streams']['cam1']['danger_detected'] == 1
+    assert rep['pooled']['streams']['failover']['danger_detected'] == 2
+    assert rep['pooled']['streams']['failover']['false_alerts'] == 0
+    assert rep['pooled']['streams']['blind_or']['false_alerts'] == 1
+    assert rep['pooled']['observability']['b_rescued_frames'] > 0
+    assert rep['pooled']['phone_delivery']['alerts_sent'] == 4
+    assert rep['pooled']['phone_delivery']['seen_p50_s'] == 1.8
+    assert 'dim_table' in rep['by_condition'] and 'bright_sofa' in rep['by_condition']
+
+    md = pool.format_pooled_markdown(rep)
+    assert 'ĐẠT' in md and '`failover`' in md and '`dim_table`' in md and 'delivery.csv' in md
+
+
+def test_pool_live_eval_flags_subject_overlap_consent_blind_and_unfrozen_provenance(tmp_path):
+    _write_live_session(tmp_path, 'dev', 'dev_01', subject='S1', condition='dim', cfg_hash='cfg1')
+    _write_live_session(tmp_path, 'test', 'test_01', subject='S1', condition='dim', consent=False, blind=False, cfg_hash='cfg1')
+    _write_live_session(tmp_path, 'test', 'test_02', subject='S2', condition='dim', consent=True, blind=True, cfg_hash='cfg2')
+
+    rep = pool.pool_split(tmp_path, 'test')
+    audit = rep['audit']
+    assert audit['audit_ok'] is False
+    assert audit['subject_overlap_with_other_split'] == ['S1']
+    assert audit['unconsented_sessions'] == ['test_01']
+    assert audit['unblinded_sessions'] == ['test_01']
+    assert audit['provenance_consistent'] is False
+    assert len(audit['issues']) == 4
+    md = pool.format_pooled_markdown(rep)
+    assert 'CÓ CẢNH BÁO' in md

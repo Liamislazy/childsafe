@@ -302,3 +302,33 @@ def test_distance_failure_never_stops_the_alert(demo):
     out = [page.snap(KNIFE, KNIFE).json() for _ in range(12)][-1]
     assert out['overall']['level'] == 2 and 'ZeroDivisionError' in out['distance']['problem']
 
+
+def test_default_config_keeps_opt_in_breakthrough_flags_off():
+    cfg = load_config()
+    assert cfg['landmarks']['head_recovery'] is False
+    assert cfg['runtime']['two_camera_policy'] == 'or'
+    assert cfg['detector']['roi_upper_body_fallback'] is False
+
+
+def test_failover_policy_blocks_cam2_only_alert_when_cam1_judges_and_rescues_when_cam1_empty(demo, monkeypatch):
+    demo.cfg['runtime']['two_camera_policy'] = 'failover'
+    heard, real = [], demo._alert
+    monkeypatch.setattr(demo, '_alert', lambda out, t: heard.append(out['level']) or real(out, t))
+    page = Page(demo)
+    # Cam 1 clearly sees a safe person; cam 2 sees knife (overlap) -> failover follows cam 1 (no false phone buzz)
+    states = [page.snap(SAFE, KNIFE).json() for _ in range(12)]
+    assert states[-1]['overall']['lead'] == 0 and states[-1]['overall']['level'] == 0
+    assert not any(s['notify'] for s in states)
+    assert all(level == 0 for level in heard)
+    page.post('/api/camera/end', params=dict(token=page.token))
+
+    # Cam 1 sees nobody (unobservable); cam 2 sees knife -> failover switches to cam 2 and alerts!
+    heard.clear()
+    page2 = Page(demo)
+    states2 = [page2.snap(EMPTY, KNIFE).json() for _ in range(12)]
+    assert states2[-1]['overall']['lead'] == 1 and states2[-1]['overall']['level'] == 2
+    assert any(s['notify'] for s in states2)
+    assert heard[-1] == 2
+    page2.post('/api/camera/end', params=dict(token=page2.token))
+
+
