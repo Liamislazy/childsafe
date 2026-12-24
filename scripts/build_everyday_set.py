@@ -247,13 +247,13 @@ def plan():
     else:
         old = pd.DataFrame(columns=['image', 'name', 'object', 'x0', 'y0', 'x1', 'y1', 'long', 'author', 'photo', 'url'])
     train_oi = open_images('train')
-    closed = set(test.author) | set(dev.author) | old_authors
-    photos = set(test.photo) | set(dev.photo) | set(coco_test.photo) - {''}
+    closed = (set(test.author.dropna()) | set(dev.author.dropna()) | set(dev_coco.author.dropna()) | old_authors) - {''}
+    photos = (set(test.photo.dropna()) | set(dev.photo.dropna()) | set(dev_coco.photo.dropna()) | set(coco_test.photo.dropna())) - {''}
     n = train_oi.object.value_counts()
-    train_oi = train_oi[~train_oi.author.isin(closed) & ~train_oi.photo.isin(photos)]
+    train_oi = train_oi[~train_oi.author.fillna('').isin(closed) & ~train_oi.photo.fillna('').isin(photos)]
     print('Open Images training boxes left after removing the photographers of the scored parts:',
           {k: f'{(train_oi.object == k).sum()} of {n[k]}' for k in SHARP})
-    c = c[~c.image.isin(held) & ~c.photo.isin(photos)]
+    c = c[~c.image.isin(held) & ~c.photo.fillna('').isin(photos)]
     many = names({k: ', '.join(t) for k, t in {'x': words('Knife, Kitchen knife, Fork, Spoon, Scissors, Pen, knife, fork, spoon, scissors, pen, pencil, marker')}.items()})
     amount = lambda n: 10 ** 6 if n in many else 420 if n in CONFUSED else 700 if n in ('Coin', 'coin', 'Power plugs and sockets', 'wall_socket', 'toy', 'Toy', 'teddy bear') else 200
     big = lambda n: amount(n) if amount(n) > 200 or n not in lvis_other else 14
@@ -262,7 +262,7 @@ def plan():
     parts = dict(train=train, dev=pd.concat([dev, dev_coco]), old=old, test=test, coco=coco_test)
     d = pd.concat([v.assign(part=k) for k, v in parts.items()], ignore_index=True)
     d = d[['part', 'image', 'object', 'name', 'x0', 'y0', 'x1', 'y1', 'long', 'author', 'photo', 'url']]
-    shared = lambda a, b, k: len((set(d[k][d.part == a]) & set(d[k][d.part == b])) - {''})
+    shared = lambda a, b, k: len((set(d[k][d.part == a].dropna()) & set(d[k][d.part == b].dropna())) - {''})
     for p in ('dev', 'old', 'test', 'coco'):
         assert shared('train', p, 'image') == shared('train', p, 'author') == shared('train', p, 'photo') == 0, p
         assert p == 'dev' or shared('dev', p, 'image') == shared('dev', p, 'author') == 0, p
