@@ -292,6 +292,7 @@ def main():
     ap.add_argument('--notify', action='store_true', help='forward alerts to saved real PhoneNotifier service')
     ap.add_argument('--notify-url', default='')
     ap.add_argument('--notify-token', default='')
+    ap.add_argument('--arduino-port', default='', help='optional Arduino Caregiver Hub port (COM3, auto, or sim)')
     ap.add_argument('--out', type=Path, default=Path('outputs/live_eval'))
     args = ap.parse_args()
 
@@ -339,6 +340,11 @@ def main():
         if not url or not token:
             raise SystemExit('--notify requires saved phone alert settings or --notify-url and --notify-token')
         notifier = PhoneNotifier(url, token, store=session_dir / 'subscriptions.json')
+
+    hardware_hub = None
+    if args.arduino_port:
+        from childsafe.hardware.arduino_hub import ArduinoHubNotifier
+        hardware_hub = ArduinoHubNotifier(args.arduino_port, log_path=session_dir / 'hardware_delivery.csv')
 
     sources = [VideoSource(args.cam1, *size1).start()]
     buffer = None
@@ -395,6 +401,10 @@ def main():
                 if lvl_failover >= 2:
                     reason = why2 if rescued else why1
                     notifier.alert(lvl_failover, 'ChildSafe: Cảnh báo nguy hiểm', reason or 'Vật nguy hiểm gần miệng')
+            if hardware_hub is not None:
+                reason = why2 if rescued else why1
+                obs_active = obs2 if rescued else obs1
+                hardware_hub.update(lvl_failover, obs_active, reason)
 
             r = dict(both=NO_B, anchor=NO_B, mode='', anchor_age_s=math.nan)
             r_same = r
@@ -457,6 +467,8 @@ def main():
             pipe.close()
         if notifier is not None:
             notifier.close()
+        if hardware_hub is not None:
+            hardware_hub.close()
         cv2.destroyAllWindows()
 
     labels_df = tracker.to_dataframe()
