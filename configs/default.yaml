@@ -223,6 +223,9 @@ many_names:
 phone_alerts:
   caution_escalate_s: 5.0
   caution_escalate_gap_s: 1.0
+  # Optional offline backup hardware hub (hardware/arduino_caregiver_hub/arduino_caregiver_hub.ino):
+  # null = off; set to 'auto', 'COM3', or 'sim' (docs/arduino_caregiver_hub.md).
+  arduino_port: null
 
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger

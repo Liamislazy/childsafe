@@ -182,6 +182,7 @@ class RuntimeDemo(Demo):
         self.recording_full = False
         self.prev_frame_t = None
         self.notifier = None    # childsafe.notify.PhoneNotifier when phone alerts are configured
+        self.hardware_hub = None  # optional childsafe.hardware.ArduinoHubNotifier (USB-Serial backup)
         self.second, self.distance = None, None     # camera 2 and its calibration, once the page asks for them
 
     def reset(self):
@@ -245,6 +246,8 @@ class RuntimeDemo(Demo):
     def close(self):
         if getattr(self, 'notifier', None) is not None:
             self.notifier.close()
+        if getattr(self, 'hardware_hub', None) is not None:
+            self.hardware_hub.close()
         if getattr(self, 'second', None) is not None:
             self.second.close()
         self.pipeline.close()
@@ -530,6 +533,14 @@ class RuntimeDemo(Demo):
                     escalation.after_s, reason_vi(out.get('notify_reason', out['reason'])), time.strftime('%H:%M:%S')))
             if notifier.status['last_error']:
                 limitations.append('Chưa gửi được cảnh báo tới điện thoại ('+notifier.status['last_error']+').')
+        hub = getattr(self, 'hardware_hub', None)
+        if hub is not None:
+            phone_fault = bool(notifier is not None and notifier.status.get('last_error'))
+            hw_level = DANGER if escalate else out.get('notify_level', out['level'])
+            hub.update(hw_level, out.get('observation', 'unobservable'),
+                       out.get('notify_reason', out.get('reason', '')), phone_fault=phone_fault)
+            if hub.error:
+                limitations.append('Hộp báo động Arduino chưa kết nối (' + hub.error + ').')
         return escalation, limitations
 
 

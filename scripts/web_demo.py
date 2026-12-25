@@ -74,6 +74,8 @@ def main():
     ap.add_argument("--phone-sim", action="store_true",
                     help="send the alerts to a simulated phone in the browser (http://127.0.0.1:8010/sim) "
                          "instead of real phones; needs no Render and no internet")
+    ap.add_argument("--arduino-port", default=None,
+                    help="optional Arduino Caregiver Hub USB-Serial port (e.g. COM3, auto, or sim; docs/arduino_caregiver_hub.md)")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
     if not args.model and live_checkpoint(args.fast) != EVERYDAY_CHECKPOINTS["gpu"]:
@@ -137,6 +139,14 @@ def main():
     if url and not args.no_phone:
         demo.notifier = PhoneNotifier(url, token)
         print(f"phone alerts: {url}")
+    arduino_port = args.arduino_port or cfg.get('phone_alerts', {}).get('arduino_port')
+    if arduino_port:
+        from childsafe.hardware.arduino_hub import ArduinoHubNotifier
+        demo.hardware_hub = ArduinoHubNotifier(arduino_port)
+        if demo.hardware_hub.ok:
+            print(f"arduino caregiver hub: {demo.hardware_hub.port_name}")
+        else:
+            print(f"WARNING: arduino caregiver hub unavailable ({demo.hardware_hub.error})")
     speed = processor_speed()
     if speed is not None and speed < 90:
         print(f"WARNING: this computer holds its processor at {speed:.0f}% of its rated speed, so every frame is slower. "
