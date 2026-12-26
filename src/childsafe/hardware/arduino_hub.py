@@ -108,12 +108,14 @@ class ArduinoHubNotifier:
         heartbeat_s: float = 3.0,
         on_ack: Callable[[dict], None] | None = None,
         transport=None,
+        manage_log: bool = True,
     ):
         self.requested_port = str(port)
         self.baud = int(baud)
         self.log_path = Path(log_path) if log_path is not None else Path('outputs/phone_alerts/hardware_delivery.csv')
         self.heartbeat_s = float(heartbeat_s)
         self.on_ack = on_ack
+        self._manage_log = bool(manage_log)
 
         self.port_name: str = ''
         self.error: str = ''
@@ -190,7 +192,7 @@ class ArduinoHubNotifier:
             if changed:
                 if self._send_char(ch):
                     self.last_state = ch
-                    if ch in ('C', 'D'):
+                    if self._manage_log and ch in ('C', 'D'):
                         self._pending_alert = dict(
                             sent_mono=now_mono,
                             sent_at=datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S'),
@@ -222,12 +224,14 @@ class ArduinoHubNotifier:
         if text == 'ACK':
             cb_record = None
             with self._lock:
-                if self._pending_alert is not None and not self._pending_alert['acked_at']:
+                if self._manage_log and self._pending_alert is not None and not self._pending_alert['acked_at']:
                     dt = max(0.0, time.monotonic() - self._pending_alert['sent_mono'])
                     self._pending_alert['acked_at'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')
                     self._pending_alert['ack_after_s'] = round(dt, 2)
                     cb_record = {k: self._pending_alert[k] for k in CSV_FIELDS}
                     self._append_csv(cb_record)
+                elif not self._manage_log:
+                    cb_record = dict(event='ack', transport='serial', state=self.last_state)
             if cb_record is not None and self.on_ack is not None:
                 try:
                     self.on_ack(cb_record)
@@ -269,6 +273,8 @@ class ArduinoHubNotifier:
 
     def flush_unacked(self):
         """Write any sent-but-unacked hardware alerts to CSV on shutdown."""
+        if not self._manage_log:
+            return
         with self._lock:
             for item in self._history:
                 if not item.get('_flushed') and not item['acked_at']:

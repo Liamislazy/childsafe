@@ -75,7 +75,15 @@ def main():
                     help="send the alerts to a simulated phone in the browser (http://127.0.0.1:8010/sim) "
                          "instead of real phones; needs no Render and no internet")
     ap.add_argument("--arduino-port", default=None,
-                    help="optional Arduino Caregiver Hub USB-Serial port (e.g. COM3, auto, or sim; docs/arduino_caregiver_hub.md)")
+                    help="optional Arduino/ESP32 Caregiver Hub USB-Serial port (e.g. COM3, auto, or sim; docs/arduino_caregiver_hub.md)")
+    ap.add_argument("--mqtt-broker", default=None,
+                    help="optional Local LAN MQTT broker for ESP32 Caregiver Hub ('auto' for built-in LAN broker, or host[:port]; docs/esp32_mqtt_caregiver_hub.md)")
+    ap.add_argument("--mqtt-port", type=int, default=None,
+                    help="Local LAN MQTT broker port (default: 1883)")
+    ap.add_argument("--mqtt-topic", default=None,
+                    help="MQTT topic prefix for ESP32 hub (default: childsafe/hub)")
+    ap.add_argument("--mqtt-username", default=None,
+                    help="optional MQTT username (password read from CHILDSAFE_MQTT_PASSWORD env var)")
     args = ap.parse_args()
     models = dict(m.split("=", 1) for m in args.model) if args.model else {k: str(v) for k, v in DEFAULT.items() if v.exists()}
     if not args.model and live_checkpoint(args.fast) != EVERYDAY_CHECKPOINTS["gpu"]:
@@ -139,14 +147,25 @@ def main():
     if url and not args.no_phone:
         demo.notifier = PhoneNotifier(url, token)
         print(f"phone alerts: {url}")
-    arduino_port = args.arduino_port or cfg.get('phone_alerts', {}).get('arduino_port')
-    if arduino_port:
-        from childsafe.hardware.arduino_hub import ArduinoHubNotifier
-        demo.hardware_hub = ArduinoHubNotifier(arduino_port)
-        if demo.hardware_hub.ok:
-            print(f"arduino caregiver hub: {demo.hardware_hub.port_name}")
-        else:
-            print(f"WARNING: arduino caregiver hub unavailable ({demo.hardware_hub.error})")
+    pa_cfg = cfg.get('phone_alerts', {})
+    arduino_port = args.arduino_port or pa_cfg.get('arduino_port')
+    mqtt_broker = args.mqtt_broker or pa_cfg.get('mqtt_broker')
+    if arduino_port or mqtt_broker:
+        from childsafe.hardware import create_hardware_hub
+        demo.hardware_hub = create_hardware_hub(
+            arduino_port=arduino_port,
+            mqtt_broker=mqtt_broker,
+            mqtt_port=args.mqtt_port or int(pa_cfg.get('mqtt_port', 1883)),
+            mqtt_topic=args.mqtt_topic or str(pa_cfg.get('mqtt_topic_prefix', 'childsafe/hub')),
+            mqtt_username=args.mqtt_username or str(pa_cfg.get('mqtt_username') or ''),
+            mqtt_password=os.environ.get('CHILDSAFE_MQTT_PASSWORD', ''),
+        )
+        if demo.hardware_hub is not None:
+            st = demo.hardware_hub.status()
+            if demo.hardware_hub.ok:
+                print(f"hardware caregiver hub ready: {st}")
+            else:
+                print(f"WARNING: hardware caregiver hub unavailable ({demo.hardware_hub.error})")
     speed = processor_speed()
     if speed is not None and speed < 90:
         print(f"WARNING: this computer holds its processor at {speed:.0f}% of its rated speed, so every frame is slower. "
