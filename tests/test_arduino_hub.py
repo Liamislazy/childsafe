@@ -8,9 +8,11 @@ from childsafe.hardware.arduino_hub import ArduinoHubNotifier, _SimulatedSerial,
 
 def test_state_mapping_never_lights_green_when_unobservable():
     assert map_state_char(0, 'observable') == 'N'
+    assert map_state_char(0, 'degraded') == 'G'
     assert map_state_char(0, 'unobservable') == 'U'
-    assert map_state_char(0, 'degraded') == 'U'
+    assert map_state_char(0, '') == 'U'
     assert map_state_char(0, 'observable', phone_fault=True) == 'F'
+    assert map_state_char(0, 'degraded', phone_fault=True) == 'F'
     assert map_state_char(1, 'observable') == 'C'
     assert map_state_char(1, 'unobservable') == 'C'
     assert map_state_char(2, 'observable') == 'D'

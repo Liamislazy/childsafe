@@ -87,6 +87,7 @@ void handleCommand(char cmd) {
 
   switch (cmd) {
     case 'N':
+    case 'G':
     case 'U':
       currentState = cmd;
       dangerMuted = false;
@@ -153,7 +154,8 @@ void updateOutputs(unsigned long now) {
 
   switch (currentState) {
     case 'N':
-      // Never light Green unless state is explicitly NORMAL & OBSERVABLE
+    case 'G':
+      // Never light Green when unobservable; 'G' = mouth tracked under limited scope
       setLeds(true, false, false);
       setBuzzer(false);
       break;

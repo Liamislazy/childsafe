@@ -28,9 +28,11 @@ CSV_FIELDS = ['sent_at', 'level', 'state', 'reason', 'acked_at', 'ack_after_s']
 
 
 def map_state_char(level: int, observation: str = 'observable', *, phone_fault: bool = False) -> str:
-    """Map ChildSafe risk level + observation state to Arduino single-char protocol.
+    """Map ChildSafe risk level + observation state to hardware single-char protocol.
 
-    Never emits 'N' (Green LED) unless the person is actually observable!
+    Never lights Green ('N'/'G') when unobservable (no person / face turned away / mouth hidden).
+    Uses 'G' when mouth is clearly tracked under limited/uncalibrated scope ('degraded') so
+    the Green LED lights while the OLED still displays 'Quan sat han che'.
     """
     lvl = int(level or 0)
     if lvl >= 2:
@@ -39,9 +41,12 @@ def map_state_char(level: int, observation: str = 'observable', *, phone_fault: 
         return 'C'
     if phone_fault:
         return 'F'
-    if str(observation or '') != 'observable':
-        return 'U'
-    return 'N'
+    obs = str(observation or '').lower()
+    if obs == 'observable':
+        return 'N'
+    if obs == 'degraded':
+        return 'G'
+    return 'U'
 
 
 class _SimulatedSerial:
