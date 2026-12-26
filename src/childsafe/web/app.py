@@ -540,7 +540,7 @@ class RuntimeDemo(Demo):
             hub.update(hw_level, out.get('observation', 'unobservable'),
                        out.get('notify_reason', out.get('reason', '')), phone_fault=phone_fault)
             if hub.error:
-                limitations.append('Hộp báo động Arduino chưa kết nối (' + hub.error + ').')
+                limitations.append('Hộp báo động phần cứng chưa kết nối (' + hub.error + ').')
         return escalation, limitations
 
 

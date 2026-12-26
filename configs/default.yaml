@@ -223,9 +223,15 @@ many_names:
 phone_alerts:
   caution_escalate_s: 5.0
   caution_escalate_gap_s: 1.0
-  # Optional offline backup hardware hub (hardware/arduino_caregiver_hub/arduino_caregiver_hub.ino):
-  # null = off; set to 'auto', 'COM3', or 'sim' (docs/arduino_caregiver_hub.md).
+  # Optional offline backup hardware hub (Arduino USB-Serial or ESP32 Dual-Mode MQTT + Serial):
+  # arduino_port: null = off; set to 'auto', 'COM3', or 'sim' (docs/arduino_caregiver_hub.md).
+  # mqtt_broker: null = off; set to 'auto' (built-in local LAN broker) or '127.0.0.1' (docs/esp32_mqtt_caregiver_hub.md).
+  # MQTT password is read only from env CHILDSAFE_MQTT_PASSWORD and never stored in YAML.
   arduino_port: null
+  mqtt_broker: null
+  mqtt_port: 1883
+  mqtt_topic_prefix: childsafe/hub
+  mqtt_username: null
 
 rules:                      # D3
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger

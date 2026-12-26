@@ -292,7 +292,11 @@ def main():
     ap.add_argument('--notify', action='store_true', help='forward alerts to saved real PhoneNotifier service')
     ap.add_argument('--notify-url', default='')
     ap.add_argument('--notify-token', default='')
-    ap.add_argument('--arduino-port', default='', help='optional Arduino Caregiver Hub port (COM3, auto, or sim)')
+    ap.add_argument('--arduino-port', default='', help='optional Arduino/ESP32 Caregiver Hub USB-Serial port (COM3, auto, or sim)')
+    ap.add_argument('--mqtt-broker', default='', help="optional Local LAN MQTT broker for ESP32 Hub ('auto' or host[:port])")
+    ap.add_argument('--mqtt-port', type=int, default=1883, help='Local LAN MQTT port (default: 1883)')
+    ap.add_argument('--mqtt-topic', default='childsafe/hub', help='MQTT topic prefix (default: childsafe/hub)')
+    ap.add_argument('--mqtt-username', default='', help='optional MQTT username (password from CHILDSAFE_MQTT_PASSWORD env)')
     ap.add_argument('--out', type=Path, default=Path('outputs/live_eval'))
     args = ap.parse_args()
 
@@ -342,9 +346,18 @@ def main():
         notifier = PhoneNotifier(url, token, store=session_dir / 'subscriptions.json')
 
     hardware_hub = None
-    if args.arduino_port:
-        from childsafe.hardware.arduino_hub import ArduinoHubNotifier
-        hardware_hub = ArduinoHubNotifier(args.arduino_port, log_path=session_dir / 'hardware_delivery.csv')
+    if args.arduino_port or args.mqtt_broker:
+        import os as _os
+        from childsafe.hardware import create_hardware_hub
+        hardware_hub = create_hardware_hub(
+            arduino_port=args.arduino_port or None,
+            mqtt_broker=args.mqtt_broker or None,
+            mqtt_port=args.mqtt_port,
+            mqtt_topic=args.mqtt_topic,
+            mqtt_username=args.mqtt_username,
+            mqtt_password=_os.environ.get('CHILDSAFE_MQTT_PASSWORD', ''),
+            log_path=session_dir / 'hardware_delivery.csv',
+        )
 
     sources = [VideoSource(args.cam1, *size1).start()]
     buffer = None
