@@ -122,17 +122,22 @@ class OledDisplay:
         self._last_sig = sig
         fb = self.fb
         fb.fill(0)
-        fb.text(("ChildSafe " + mode_tag)[:16], 0, 0, 1)
+        # Top header bar: left "ChildSafe", right mode tag (zero overlap)
+        fb.text("ChildSafe", 0, 0, 1)
+        tag = str(mode_tag)[:6]
+        fb.text(tag, max(76, 128 - len(tag) * 8), 0, 1)
         fb.hline(0, 10, 128, 1)
+        # Centered status title & detail
         t = title[:16]
         fb.text(t, max(0, (128 - len(t) * 8) // 2), 15, 1)
         d = detail[:16]
-        fb.text(d, max(0, (128 - len(d) * 8) // 2), 27, 1)
-        # Three LED status boxes + footer
-        for x, active in zip((18, 56, 94), led_states):
-            fb.rect(x, 39, 16, 9, 1, bool(active))
-        fb.text("X    V    D", 22, 51, 1)
-        fb.text(("A:" + str(ack_seq))[:5], 88, 55, 1)
+        fb.text(d, max(0, (128 - len(d) * 8) // 2), 26, 1)
+        # Three LED indicator boxes aligned cleanly above "XANH  VANG  DO"
+        for x, active in zip((12, 54, 96), led_states):
+            fb.rect(x, 39, 20, 8, 1, bool(active))
+        fb.text("XANH", 6, 52, 1)
+        fb.text("VANG", 48, 52, 1)
+        fb.text("DO", 98, 52, 1)
         self.flush()
 
 
@@ -441,7 +446,7 @@ class CaregiverHub:
                 detail = "Cam USB / Wi-Fi"
             elif self.state == "D":
                 title = "DA TAT COI" if self.danger_muted else "NGUY HIEM!"
-                detail = self.reason or "Bam nut ACK"
+                detail = ("Da xac nhan #" + str(self.ack_seq)) if self.danger_muted else (self.reason or "Bam nut ACK")
             elif self.state == "C":
                 title = "CHU Y"
                 detail = self.reason or "Kiem tra ngay"
