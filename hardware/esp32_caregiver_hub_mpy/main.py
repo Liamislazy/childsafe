@@ -252,10 +252,10 @@ class CaregiverHub:
 
         if reason_text:
             self.reason = str(reason_text)[:32]
-        elif cmd in ("N", "U"):
+        elif cmd in ("N", "G", "U"):
             self.reason = ""
 
-        if cmd in ("N", "U"):
+        if cmd in ("N", "G", "U"):
             self.state = cmd
             self.danger_muted = False
             self.caution_beep_until = 0
@@ -410,7 +410,7 @@ class CaregiverHub:
             phase = ((now // 500) % 2) == 0
             self.set_leds(0, 1 if phase else 0, 0 if phase else 1)
             self.set_buzzer(False)
-        elif self.state == "N":
+        elif self.state in ("N", "G"):
             self.set_leds(1, 0, 0)
             self.set_buzzer(False)
         elif self.state == "U":
@@ -448,6 +448,9 @@ class CaregiverHub:
             elif self.state == "N":
                 title = "BINH THUONG"
                 detail = "Dang quan sat"
+            elif self.state == "G":
+                title = "BINH THUONG"
+                detail = "Quan sat han che"
             elif self.state == "F":
                 title = "LOI MANG DT"
                 detail = "Du phong tai cho"

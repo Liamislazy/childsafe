@@ -190,12 +190,13 @@ void applyCommand(char cmd, const char* source, const char* reasonText) {
   if (reasonText && reasonText[0] != '\0') {
     strncpy(lastReason, reasonText, sizeof(lastReason) - 1);
     lastReason[sizeof(lastReason) - 1] = '\0';
-  } else if (cmd == 'N' || cmd == 'U') {
+  } else if (cmd == 'N' || cmd == 'G' || cmd == 'U') {
     lastReason[0] = '\0';
   }
 
   switch (cmd) {
     case 'N':
+    case 'G':
     case 'U':
       currentState = cmd;
       dangerMuted = false;
@@ -339,7 +340,8 @@ void updateOutputs(unsigned long now) {
 
   switch (currentState) {
     case 'N':
-      // Never light Green unless state is explicitly NORMAL & OBSERVABLE
+    case 'G':
+      // Never light Green when unobservable; 'G' = mouth tracked under limited scope
       setLeds(true, false, false);
       setBuzzer(false);
       break;
@@ -391,7 +393,7 @@ void updateOled(unsigned long now) {
     oled.print(dangerMuted ? F("DA TAT COI") : F("NGUY HIEM!"));
   } else if (currentState == 'C') {
     oled.print(F("CHU Y"));
-  } else if (currentState == 'N') {
+  } else if (currentState == 'N' || currentState == 'G') {
     oled.print(F("BINH THUONG"));
   } else if (currentState == 'F') {
     oled.print(F("LOI MANG DT"));
@@ -401,7 +403,15 @@ void updateOled(unsigned long now) {
 
   oled.setTextSize(1);
   oled.setCursor(0, 40);
-  oled.print(lastReason[0] ? lastReason : (currentState == 'D' ? "Bam ACK de tat coi" : "Giam sat cuc bo"));
+  if (lastReason[0]) {
+    oled.print(lastReason);
+  } else if (currentState == 'D') {
+    oled.print(F("Bam ACK de tat coi"));
+  } else if (currentState == 'G') {
+    oled.print(F("Quan sat han che"));
+  } else {
+    oled.print(F("Giam sat cuc bo"));
+  }
 
   oled.setCursor(0, 54);
   oled.print(F("Src:"));
