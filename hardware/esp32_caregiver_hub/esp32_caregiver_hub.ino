@@ -16,13 +16,13 @@
  *   - Install via Library Manager: "PubSubClient" by Nick O'Leary
  *   - Optional OLED (#define ENABLE_OLED 1): "Adafruit SSD1306" + "Adafruit GFX Library"
  *
- * Safe GPIO Wiring (ESP32 DevKit V1 30-pin — avoids all strapping pins 0/2/5/12/15 and input-only 34-39):
+ * Safe GPIO Wiring (matches ChildSafe.pdf Ban lap thu 01 — ESP32 LuaNode32 30-pin):
  *   GPIO 25 -> 220 ohm -> Green LED  -> GND   (NORMAL & OBSERVABLE only)
  *   GPIO 26 -> 220 ohm -> Yellow LED -> GND   (CAUTION solid, UNOBSERVABLE 1 Hz blink)
  *   GPIO 27 -> 220 ohm -> Red LED    -> GND   (DANGER solid)
- *   GPIO 32 -> Active Buzzer Module I/O       (3.3V-5V module with transistor; see BUZZER_ACTIVE_LOW)
- *   GPIO 33 -> Push Button -> GND             (internal INPUT_PULLUP: Physical "ACK / Da xu ly")
- *   [Optional OLED 0.96" I2C SSD1306]: SDA -> GPIO 21, SCL -> GPIO 22, VCC -> 3V3, GND -> GND
+ *   GPIO 33 -> Active Buzzer Module I/O       (3.3V-5V active-LOW module; open-drain when BUZZER_ACTIVE_LOW=1)
+ *   GPIO 32 -> Push Button -> GND             (Physical "ACK / Da xu ly", idle level auto-detected)
+ *   OLED 0.96" I2C SSD1306: SDA -> GPIO 21, SCL -> GPIO 22, VCC -> 3V3, GND -> GND (addr 0x3C)
  *
  * Protocol (identical semantics over MQTT `<prefix>/cmd` and USB-Serial 115200 baud):
  *   'N' : Normal & observable (Green ON, buzzer OFF)
@@ -57,10 +57,10 @@ const char* MQTT_PASSWORD   = "";              // optional
 const char* MQTT_PREFIX     = "childsafe/hub"; // must match --mqtt-topic on ChildSafe
 const char* DEVICE_ID       = "childsafe-esp32-hub-1";
 
-// Hardware options
-#define BUZZER_ACTIVE_LOW   0   // Set to 1 if your 3.3V-5V buzzer module triggers on LOW
+// Hardware options (aligned with ChildSafe.pdf Ban lap thu 01)
+#define BUZZER_ACTIVE_LOW   1   // 1 = active-LOW module on GPIO 33 (open-drain safe); 0 = active-HIGH
 #define PASSIVE_BUZZER      0   // Set to 1 if using a passive piezo buzzer (uses tone/noTone)
-#define ENABLE_OLED         0   // Set to 1 if 0.96" I2C SSD1306 OLED is wired to GPIO21/22
+#define ENABLE_OLED         1   // 1 = 0.96" I2C SSD1306 OLED wired to GPIO21/22 (addr 0x3C)
 // ==============================================================
 
 #if ENABLE_OLED
@@ -71,12 +71,12 @@ static Adafruit_SSD1306 oled(128, 64, &Wire, -1);
 static bool oledReady = false;
 #endif
 
-// Safe non-strapping GPIOs on 30-pin ESP32 DevKit V1
+// Safe non-strapping GPIOs matching ChildSafe.pdf (Ban lap thu 01)
 const uint8_t PIN_LED_GREEN  = 25;
 const uint8_t PIN_LED_YELLOW = 26;
 const uint8_t PIN_LED_RED    = 27;
-const uint8_t PIN_BUZZER     = 32;
-const uint8_t PIN_BTN_ACK    = 33;
+const uint8_t PIN_BUZZER     = 33;
+const uint8_t PIN_BTN_ACK    = 32;
 
 const unsigned int BUZZ_FREQ_HZ       = 2600;
 const unsigned long WATCHDOG_MS       = 10000UL;

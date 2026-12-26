@@ -18,26 +18,35 @@ Tài liệu hướng dẫn lắp ráp, nạp firmware và chạy **hộp cảnh 
 
 Chọn các chân GPIO an toàn bên trái mạch (tránh toàn bộ chân boot `0, 2, 5, 12, 15` và chân chỉ đọc `34–39`):
 
-| Linh kiện | Chân trên ESP32 DevKit V1 | Ghi chú kỹ thuật |
+| Linh kiện | Chân trên ESP32 DevKit V1 / LuaNode32 | Ghi chú kỹ thuật |
 |---|---|---|
 | LED Xanh lá *(Bình thường & đang quan sát)* | `GPIO 25` → điện trở `220 Ω` → Anode LED → `GND` | **Không bao giờ sáng** khi `unobservable` hoặc mất kết nối |
 | LED Vàng *(Chú ý / Chưa quan sát được)* | `GPIO 26` → điện trở `220 Ω` → Anode LED → `GND` | Sáng tĩnh = `CAUTION`; nhấp nháy 1 Hz = `UNOBSERVABLE` |
 | LED Đỏ *(Nguy hiểm)* | `GPIO 27` → điện trở `220 Ω` → Anode LED → `GND` | Sáng tĩnh kèm còi nhịp `250 ms` khi `DANGER` |
-| Module còi chủ động 3,3V–5V *(Active Buzzer)* | `GPIO 32` → chân `I/O`; `3V3` → `VCC`; `GND` → `GND` | Nếu module kích mức thấp, đổi `#define BUZZER_ACTIVE_LOW 1` |
-| Nút nhấn vật lý **ACK (Đã xử lý)** | `GPIO 33` → 1 chân nút nhấn; chân còn lại → `GND` | Dùng `INPUT_PULLUP` nội bộ, chống dội `50 ms`, tắt còi ngay lập tức |
-| *(Tùy chọn)* Màn hình OLED 0,96" I2C SSD1306 | `GPIO 21` → `SDA`, `GPIO 22` → `SCL`, `3V3`, `GND` | Đổi `#define ENABLE_OLED 1` trong file `.ino` |
+| Module còi chủ động 3,3V *(Active-LOW)* | `GPIO 33` → chân `IN/I/O`; `3V3` → `VCC`; `GND` → `GND` | Mặc định kích mức thấp (`OPEN_DRAIN + PULL_UP`), khớp `ChildSafe.pdf` |
+| Nút nhấn vật lý **ACK (Đã xử lý)** | `GPIO 32` → chân `S/OUT`; `3V3` → `VCC` *(nếu dùng 3,3V)*; `GND` → `GND` | Tự học mức nghỉ lúc khởi động, chống dội `50 ms`, tắt còi ngay lập tức |
+| Màn hình OLED 0,96" I2C SSD1306 | `GPIO 21` → `SDA`, `GPIO 22` → `SCL`, `3V3`, `GND` | Tự nhận địa chỉ `0x3C` (hoặc `0x3D`), bật sẵn trong cả MicroPython & `.ino` |
 
 ---
 
-## 3. Cài đặt & nạp firmware trong Arduino IDE
+## 3. Nạp firmware lên ESP32 (MicroPython — khuyên dùng, hoặc Arduino IDE)
 
+### Cách 1 — Nạp nhanh bằng MicroPython (không cần cài Arduino IDE, dùng sẵn cho bo đang chạy MicroPython)
+Firmware MicroPython nằm tại [hardware/esp32_caregiver_hub_mpy/main.py](file:///c:/Users/admin/Documents/Python/childsafe/hardware/esp32_caregiver_hub_mpy/main.py). Nạp trực tiếp qua USB-Serial bằng [scripts/flash_esp32_mpy.py](file:///c:/Users/admin/Documents/Python/childsafe/scripts/flash_esp32_mpy.py):
+
+```powershell
+# Chế độ USB-Serial sẵn sàng ngay (tự nhận cổng CP210x, ví dụ COM7)
+.venv\Scripts\python scripts\flash_esp32_mpy.py --port auto
+
+# Chế độ kép Wi-Fi MQTT nội bộ + dự phòng USB-Serial (thay SSID/mật khẩu/IP LAN máy tính)
+.venv\Scripts\python scripts\flash_esp32_mpy.py --port auto --wifi-ssid "TEN_WIFI" --wifi-pass "MAT_KHAU" --mqtt-host 192.168.50.249
+```
+
+### Cách 2 — Nạp bằng Arduino IDE (C++)
 1. Cài gói bo mạch **esp32 by Espressif Systems** trong *Boards Manager* và chọn **ESP32 Dev Module**.
-2. Vào *Library Manager*, cài thư viện **PubSubClient** (by Nick O'Leary). *(Nếu gắn OLED, cài thêm **Adafruit SSD1306** và **Adafruit GFX Library**.)*
-3. Mở [esp32_caregiver_hub.ino](file:///c:/Users/admin/Documents/Python/childsafe/hardware/esp32_caregiver_hub/esp32_caregiver_hub.ino) và sửa 3 dòng cấu hình đầu tệp:
-   - `WIFI_SSID`, `WIFI_PASSWORD`: Wi-Fi LAN chung với laptop *(để `""` nếu chỉ dùng USB-Serial)*.
-   - `MQTT_HOST`: địa chỉ IPv4 nội bộ của laptop (`ipconfig` trong PowerShell, ví dụ `192.168.1.25`).
-   - *(Tùy chọn)* `MQTT_USERNAME` / `MQTT_PASSWORD` nếu bật xác thực LAN.
-4. Chọn đúng cổng COM (chip **CP2102**) và bấm **Upload**. Khi nạp xong, Serial Monitor (`115200 baud`) sẽ in `SELFTEST:OK`, `READY:CHILDSAFE_ESP32_HUB_V2`, và `MQTT:CONNECTED ip=...` khi kết nối Wi-Fi thành công.
+2. Vào *Library Manager*, cài thư viện **PubSubClient** (by Nick O'Leary), **Adafruit SSD1306** và **Adafruit GFX Library**.
+3. Mở [esp32_caregiver_hub.ino](file:///c:/Users/admin/Documents/Python/childsafe/hardware/esp32_caregiver_hub/esp32_caregiver_hub.ino) và sửa `WIFI_SSID`, `WIFI_PASSWORD`, `MQTT_HOST` (IPv4 LAN của laptop).
+4. Chọn đúng cổng COM (chip **CP2102**) và bấm **Upload**. Khi nạp xong, Serial Monitor (`115200 baud`) sẽ in `SELFTEST:OK` và `READY:CHILDSAFE_ESP32_HUB_V2`.
 
 ---
 

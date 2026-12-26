@@ -1,0 +1,11 @@
+{
+  "wifi_ssid": "",
+  "wifi_password": "",
+  "mqtt_host": "192.168.50.249",
+  "mqtt_port": 1883,
+  "mqtt_username": "",
+  "mqtt_password": "",
+  "mqtt_prefix": "childsafe/hub",
+  "device_id": "childsafe-esp32-hub-1",
+  "buzzer_active_low": true
+}
