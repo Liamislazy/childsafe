@@ -217,6 +217,9 @@ class ArduinoHubNotifier:
             return
         if text.startswith('READY:'):
             self.ready = True
+            with self._lock:
+                if self.last_state:
+                    self._send_char(self.last_state)
             return
         if text == 'WATCHDOG_TIMEOUT':
             self.watchdog_timeouts += 1
