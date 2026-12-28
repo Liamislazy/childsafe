@@ -47,6 +47,7 @@ class PersonStateRequired(TypedDict):
     classifier_error: str
     features: FeatureRow
     object_box: tuple | None
+    face_search: object                        # vision/people.py FaceSearch
 
 
 class PersonState(PersonStateRequired,total=False):

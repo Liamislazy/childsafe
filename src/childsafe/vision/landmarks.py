@@ -26,7 +26,13 @@ class FrameLandmarks:
     face_matrix: np.ndarray | None = None
 
 
+def _image(rgb):
+    return mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
+
+
 class LandmarkDetector:
+    finds_face_apart = True                  # `detect` can look for the face in a picture of its own
+
     def __init__(self, face_model: str, hand_model: str, num_hands: int = 2,
                  min_face_conf: float = 0.5, min_hand_conf: float = 0.5):
         # Pooled instances move across temporary person IDs. VIDEO-mode internal
@@ -42,24 +48,29 @@ class LandmarkDetector:
             min_hand_detection_confidence=min_hand_conf, min_hand_presence_confidence=min_hand_conf))
         self.worker = ThreadPoolExecutor(1, thread_name_prefix='childsafe-hands')
 
-    def detect(self, rgb: np.ndarray, t: float) -> FrameLandmarks:
-        """rgb: HxWx3 uint8 RGB frame, t: seconds (monotonic)."""
+    def detect(self, rgb: np.ndarray, t: float, head: np.ndarray | None = None) -> FrameLandmarks:
+        """rgb: HxWx3 uint8 RGB frame, t: seconds (monotonic). head: another picture to look for the face in, such as
+        the head enlarged (vision/people.py FaceSearch); the face is then in that picture's pixels."""
         h, w = rgb.shape[:2]
-        image = mp.Image(image_format=mp.ImageFormat.SRGB, data=np.ascontiguousarray(rgb))
-        # Two independent models on the same image: run them side by side (about 40% less waiting).
-        hands = self.worker.submit(self.hand.detect, image)
+        # Two independent models: run them side by side (about 40% less waiting).
+        hands = self.worker.submit(self.hand.detect, _image(rgb))
         try:
-            fr = self.face.detect(image)
+            face, matrix = self.detect_face(rgb if head is None else head)
         finally:
             wait([hands])                    # never return while a model still reads the image
-        hr = hands.result()
-        scale = np.array([w, h, w], dtype=np.float32)
-        out = self._hand_result(hr,w,h,t)
-        if fr.face_landmarks:
-            out.face = np.array([[p.x, p.y, p.z] for p in fr.face_landmarks[0]], np.float32) * scale
-            if fr.facial_transformation_matrixes:
-                out.face_matrix = np.asarray(fr.facial_transformation_matrixes[0])
+        out = self._hand_result(hands.result(),w,h,t)
+        out.face, out.face_matrix = face, matrix
         return out
+
+    def detect_face(self, rgb: np.ndarray):
+        """(478 points in pixels, head pose), or (None, None)."""
+        h, w = rgb.shape[:2]
+        found = self.face.detect(_image(rgb))
+        if not found.face_landmarks:
+            return None, None
+        points = np.array([[p.x, p.y, p.z] for p in found.face_landmarks[0]], np.float32) * np.array([w, h, w], np.float32)
+        poses = found.facial_transformation_matrixes
+        return points, np.asarray(poses[0]) if poses else None
 
     @staticmethod
     def _hand_result(hr,w,h,t):
@@ -73,8 +84,7 @@ class LandmarkDetector:
     def detect_hands(self,rgb: np.ndarray,t: float) -> FrameLandmarks:
         """Optional local ROI retry; IMAGE mode never carries another person's tracker."""
         h,w=rgb.shape[:2]
-        image=mp.Image(image_format=mp.ImageFormat.SRGB,data=np.ascontiguousarray(rgb))
-        return self._hand_result(self.hand.detect(image),w,h,t)
+        return self._hand_result(self.hand.detect(_image(rgb)),w,h,t)
 
     def close(self):
         self.worker.shutdown()

@@ -23,7 +23,7 @@ from childsafe.vision.many_names import ManyNames
 from childsafe.vision.names import SteadyNames
 from childsafe.vision.objects import (MaskEvidence, assign_objects, object_at_mouth, same_object as _same_object,
                                      sharp_without_hand)
-from childsafe.vision.people import EarlyLook, detect_person
+from childsafe.vision.people import EarlyLook, FaceSearch, detect_person, one_face_each
 from childsafe.runtime.contracts import PersonState
 
 OBJ_COLUMNS = ['p_unsafe_raw','p_unsafe_cal','obj_class','obj_conf','p_unknown_cal']
@@ -188,7 +188,7 @@ class FramePipeline:
                     quality=ElevatedQuality(self.cfg.get('quality', {})),
                     mask_evidence=MaskEvidence(self.cfg.get('quality',{}),self.cfg['temporal']['max_gap_s'],
                                                self.steady_names.may_rename),
-                    age=AgeGroupEstimator(self.cfg.get('age_group', {})))
+                    age=AgeGroupEstimator(self.cfg.get('age_group', {})), face_search=FaceSearch())
 
     def _apply_age(self, out, state):
         """Do not raise alerts for a person judged an adult (age_group.enabled and ignore_adults).
@@ -423,16 +423,18 @@ class FramePipeline:
         Two people took 65 ms instead of 120 on the demo laptop. One person's failure leaves the others."""
         if len(people) == 1:
             answers = [lambda: detect_person(people[0][1]['landmarks'], rgb, *people[0][2],
-                                             early=early.get(people[0][0]))]
+                                             early=early.get(people[0][0]), search=people[0][1]['face_search'])]
         else:
-            answers = [self._workers().submit(detect_person, state['landmarks'], rgb, *given, early=early.get(pid)).result
-                       for pid, state, given in people]
+            answers = [self._workers().submit(detect_person, state['landmarks'], rgb, *given, early=early.get(pid),
+                                              search=state['face_search']).result for pid, state, given in people]
         for (pid, state, _), answer in zip(people, answers):
             try:
                 scene.people[pid] = answer()
                 state['error'] = ''
             except Exception as exc:
                 state['error'] = type(exc).__name__
+        for pid in one_face_each(scene.people, scene.boxes):       # someone else's face: do not follow it
+            self.states[pid]['face_search'] = FaceSearch()
 
     def _workers(self):
         if getattr(self, '_people_workers', None) is None:
@@ -447,7 +449,7 @@ class FramePipeline:
             box, lone, times, when = state.get('looked') or (None, False, 0, t)
             if times > 1 and t-when <= self.cfg['temporal']['max_gap_s'] and state['landmarks'] is not None:
                 early[pid] = EarlyLook(self._workers().submit, state['landmarks'], rgb, box, lone, t,
-                                       self.cfg.get('landmarks', {}))
+                                       self.cfg.get('landmarks', {}), state['face_search'])
         return early
 
     def process(self, rgb, t, *, received_t=None, frame_age_s=0., frame_valid=True, source_ok=True,
@@ -500,6 +502,7 @@ class FramePipeline:
                 state['quality'] = ElevatedQuality(self.cfg.get('quality', {}))
                 state['mask_evidence'].reset()
                 state['object_box'] = None
+                state['face_search'] = FaceSearch()
                 state['age'].reset()
             if processing_deadline is None or time.perf_counter()<processing_deadline:
                 self._acquire_landmarks(state)
