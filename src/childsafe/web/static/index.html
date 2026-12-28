@@ -195,6 +195,7 @@
         <label>Camera thứ hai
           <select id="camera2Select"><option value="">Không dùng</option></select></label>
         <label class="inline"><input id="sound" type="checkbox" checked> Âm báo</label>
+        <button id="hushBtn" class="btn ghost">Im tiếng 1 phút</button>
         <span class="stats" id="stats">Camera đã tắt</span>
       </div>
       <div id="liveErr" class="err"></div>
@@ -646,8 +647,8 @@ async function loop(token) {
       renderRuntime(shown); if (pair) showDistance(res.distance);
     }
     if (!hold && sim) simShownAt = performance.now();
-    if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown));
-    if (!hold) lastLevel = tone(shown);
+    if (!hold && $("sound").checked && shown.level > 0 && (tone(shown) > lastLevel || shown.notify || performance.now()-lastBeep > 3000)) beep(tone(shown), shown.level);
+    if (!hold) { lastLevel = tone(shown); noteLevel(lastLevel); }
     frames++;
     const now = performance.now();
     if (now - lastFpsT > 1000) {
@@ -670,8 +671,8 @@ async function loop(token) {
 
 // Red: one high tone. Yellow: two short lower tones, a little louder than before, so it is heard
 // from another room but never mistaken for red. A lasting yellow (escalated) beeps like red.
-function beep(level) {
-  if (!audioContext || audioContext.state !== 'running') return;
+function beep(level, shownLevel = level) {
+  if (hushed(shownLevel) || !audioContext || audioContext.state !== 'running') return;
   const tones = level === 2 ? [[880, 0, .18]] : [[520, 0, .12], [520, .2, .12]];
   for (const [frequency, start, length] of tones) {
     const oscillator = audioContext.createOscillator(), gain = audioContext.createGain();
@@ -681,6 +682,33 @@ function beep(level) {
   }
   lastBeep = performance.now();
 }
+
+// "Im tiếng 1 phút": the parent has seen this alert. Only the sound of this page stops; the screen, the phone and the
+// session log go on. A yellow that lasts and starts to beep like red is still the same alert. A higher level, or a new alert after HUSH_CALM_MS without one, is heard at once.
+const HUSH_MS = 60000, HUSH_CALM_MS = 5000;
+let hush = null;                        // { until, level, calmSince }
+function hushed(level) {
+  if (hush && (performance.now() >= hush.until || level > hush.level)) endHush();
+  return !!hush;
+}
+function noteLevel(level) {
+  if (!hush) return;
+  if (level > 0) hush.calmSince = null; else hush.calmSince ??= performance.now();
+  if (hush.calmSince !== null && performance.now()-hush.calmSince >= HUSH_CALM_MS) endHush();
+}
+function endHush() { hush = null; $('hushBtn').textContent = 'Im tiếng 1 phút'; }
+$('hushBtn').onclick = () => {
+  if (hush) return endHush();
+  const level = sim ? info.demo_scenes[sim].level : running ? lastShownLevel : 0;
+  if (!level) { $('hushBtn').textContent = 'Đang không có báo động'; setTimeout(() => { if (!hush) endHush(); }, 1500); return; }
+  hush = { until: performance.now()+HUSH_MS, level, calmSince: null };
+  $('hushBtn').textContent = 'Bật tiếng lại (60 giây)';
+};
+setInterval(() => {
+  if (!hush) return;
+  const left = Math.ceil((hush.until-performance.now())/1000);
+  if (left <= 0 || (!running && !sim)) endHush(); else $('hushBtn').textContent = `Bật tiếng lại (${left} giây)`;
+}, 500);
 const tone = res => res.escalated && res.level === 1 ? 2 : res.level;
 async function downloadSnapshot(v=$('video'),name='') {
   const generation=runToken;
@@ -1014,13 +1042,14 @@ setInterval(() => {
   if (scene.escalates && !simEscalated && info.caution_escalate_s > 0
       && performance.now()-simStart >= info.caution_escalate_s*1000) {
     simEscalated = true;
-    if ($('sound').checked) beep(2);
+    if ($('sound').checked) beep(2, scene.level);
     simPhone(sim, true);
   }
   if (running && performance.now()-simShownAt < 400) return;   // the live loop drew it just now
   renderSim();
   const level = simEscalated ? 2 : scene.level;
-  if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level);
+  if (!running) noteLevel(level);
+  if ($('sound').checked && level > 0 && performance.now()-lastBeep > 3000) beep(level, scene.level);
 }, 500);
 
 document.addEventListener('keydown', e => {

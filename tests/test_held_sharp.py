@@ -1,6 +1,6 @@
 import numpy as np
 
-from childsafe.alerts.processor import AlertProcessor, CAUTION, DANGER
+from childsafe.alerts.processor import AlertProcessor, CAUTION, DANGER, NORMAL
 from childsafe.config import load_config
 from childsafe.pipeline import FramePipeline
 from childsafe.vision.detection import Detection
@@ -77,13 +77,33 @@ def test_weak_or_ambiguous_or_gappy_detection_is_not_danger():
     weak, ambiguous, gappy = AlertProcessor(cfg), AlertProcessor(cfg), AlertProcessor(cfg)
     for i in range(10):
         out = weak.step(far_from_mouth(i*.1, held_sharp_label='knife', held_sharp_conf=.45, held_sharp_confident=False))
-        assert out['level'] == CAUTION and out['reason'] == 'possible knife or scissors in hand'
+        # One unsure frame alone warns of nothing (rules.held_sharp_caution_window_s).
+        assert out['level'] == (CAUTION if i else NORMAL)
+        assert not i or out['reason'] == 'possible knife or scissors in hand'
         out = ambiguous.step(far_from_mouth(i*.1, held_sharp_label='knife', held_sharp_confident=True,
                                             association_ambiguous=True))
         assert out['level'] < DANGER
         # Frames further apart than rules.held_sharp_max_gap_s never add up.
         out = gappy.step(far_from_mouth(i*.7, held_sharp_label='knife', held_sharp_confident=True))
         assert out['level'] < DANGER
+
+
+def unsure_knife(times, **rules):
+    cfg = load_config()
+    cfg['rules'].update(rules)
+    proc = AlertProcessor(cfg)
+    return [proc.step(far_from_mouth(i*.3, held_sharp_label='knife' if i in times else '', held_sharp_conf=.45,
+                                     held_sharp_confident=False))['level'] for i in range(12)]
+
+
+def test_a_knife_seen_in_one_unsure_frame_is_not_a_warning():
+    assert set(unsure_knife({4})) == {NORMAL}
+    assert set(unsure_knife({1, 9})) == {NORMAL}                 # two flashes, 2.4 s apart
+    assert CAUTION in unsure_knife({4}, held_sharp_caution_window_s=0)
+
+
+def test_an_unsure_knife_seen_again_soon_is_a_warning():
+    assert unsure_knife({4, 6})[6] == CAUTION                    # one frame without a name in between
 
 
 def test_slow_frames_still_reach_danger():

@@ -108,6 +108,12 @@ class ElevatedQuality:
         x0, y0, x1, y1 = bounds
         roi = rgb[y0:y1, x0:x1] if x1 > x0 and y1 > y0 else rgb[:0, :0]
         whole_picture = bounds == (0, 0, w, h)
+        # Sharpness is judged at one face size. The same face with more pixels has softer steps between neighbours, so
+        # measured on the original pixels a sharp face close to an HD camera scored lower than a small one far away.
+        most = qc.get('sharpness_face_px', 64)
+        if not whole_picture and most and max(roi.shape[:2]) > most:
+            scale = most / max(roi.shape[:2])
+            roi = cv2.resize(roi, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         brightness, sharpness = whole() if whole is not None and whole_picture else light(roi)
         reasons = []
         if not qc.get('min_brightness',40) <= brightness <= qc.get('max_brightness',220):

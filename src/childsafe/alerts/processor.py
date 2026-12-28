@@ -124,6 +124,7 @@ class AlertProcessor:
         self.last_classify_t = None
         if not keep_held_sharp or not hasattr(self, 'sharp_frames'):
             self.sharp_frames = deque()   # (t, confident knife/scissors label or '') over rules.held_sharp_window_s
+            self.last_sharp_t = -math.inf
             self.caution_frames = deque()  # the same for a held fork (rules.held_caution_labels)
 
     # ---- D2 cascade -------------------------------------------------------------------
@@ -384,13 +385,18 @@ class AlertProcessor:
         usable = modern and valid and not f.get('association_ambiguous', False)
         sharp_label = _label(f.get('held_sharp_label')) if usable else ''
         sharp_in_hand = _held_vote(self.sharp_frames, t, sharp_label, f.get('held_sharp_confident', False), rc)
+        # A false knife mostly flashes up in one single frame, so one frame alone warns of nothing.
+        again_s = rc.get('held_sharp_caution_window_s', 1.)
+        seen_again = bool(sharp_label) and (not again_s or 0 < t - self.last_sharp_t <= again_s)
+        if sharp_label:
+            self.last_sharp_t = t
         # A fork in the hand (rules.held_caution_labels) gets the same vote but only CAUTION.
         fork_label = _label(f.get('held_caution_label')) if usable else ''
         fork_in_hand = _held_vote(self.caution_frames, t, fork_label, f.get('held_caution_confident', False), rc)
         # YOLO confuses the two (a held knife came back as 'scissors'), so the reason names both.
         if sharp_in_hand:
             level, reason = DANGER, 'knife or scissors held in hand'
-        elif sharp_label and level < CAUTION:
+        elif seen_again and level < CAUTION:
             level, reason = CAUTION, 'possible knife or scissors in hand'
         elif fork_in_hand and level < CAUTION:
             level, reason = CAUTION, f'{fork_label or "fork"} held in hand'

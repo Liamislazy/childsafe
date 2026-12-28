@@ -92,6 +92,14 @@ landmarks:
   zoom_below_frac: 0.6
   zoom_target_px: 640
   zoom_max_scale: 3.0
+  # The face gets a picture of its own: MediaPipe misses a face narrower than about a fifth of what it is given, so of
+  # 243 clear faces in photos shown as a webcam would, it found 65% in the person or whole frame and 86% this way.
+  face_square: true
+  face_head_parts: [0.75, 0.6]   # squares at the head end of the person's box, side as part of its height; then all of it
+  face_follow_s: 0.6             # around the last face for this long, face_follow_scale times its size
+  face_follow_scale: 2.0
+  face_check_s: 2.0              # a followed face that is not on the head may be a print: look at the head this often
+  face_retry_budget_s: 0.03      # a second look for a missing face needs this much time left
   hand_roi_retry: true       # if hands are missed: one person per frame gets a bounded hand-only crop retry
   hand_roi_scale: 3.0
   hand_roi_min_px: 128
@@ -241,6 +249,9 @@ rules:                      # D3
   # Frames further apart than this clear the vote. Not temporal.max_gap_s (0.25): that bounds the
   # dwell at the mouth, while YOLO11m (--accurate) runs at about 0.3 s per frame.
   held_sharp_max_gap_s: 0.5
+  # CAUTION for an unsure knife needs a second frame with one within this time (0: the first frame is enough). On 206
+  # clips of ordinary home life one frame alone made 17 false warnings, two frames 3 (27/12/2026, scripts/evaluate_motion.py).
+  held_sharp_caution_window_s: 1.0
   # A fork held in a hand anywhere is CAUTION, by the same vote and min_conf as above (product
   # decision 2026-11-08: forks are common at meals). Near the mouth the mouth rule can make it DANGER.
   held_caution_labels: [fork]
@@ -372,6 +383,7 @@ quality:
   max_pitch_deg: 45
   max_landmark_jump: 0.35
   min_sharpness: 20
+  sharpness_face_px: 64      # a larger face is shrunk to this first; else a close, sharp HD face counted as blurred
   min_brightness: 40
   max_brightness: 220
   min_mask_px: 16
