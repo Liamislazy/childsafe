@@ -241,7 +241,16 @@ phone_alerts:
   mqtt_topic_prefix: childsafe/hub
   mqtt_username: null
 
+mouth_net:                  # a look at the mouth itself, for objects YOLO does not box (vision/mouth_net.py)
+  enabled: true
+  file: models/mouth_v1.pt  # not in git; without it the app works as before
+  min_face_px: 24
+
 rules:                      # D3
+  # The mouth network sure of "something, and rather an object than food": CAUTION when seen twice within the window.
+  # 0.7 was one of a few round values looked at on photos the network had not seen.
+  mouth_net_min: 0.7
+  mouth_net_window_s: 1.0
   p_unsafe_danger: 0.60     # calibrated P(unsafe) needed for danger
   dwell_danger_s: 0.4       # near for at least this long before danger (0.5 until 23/12/2026)
   # Opt-in continuous-time CUSUM sequential hazard detector (alerts/cusum.py); off by default until tuned on dev.

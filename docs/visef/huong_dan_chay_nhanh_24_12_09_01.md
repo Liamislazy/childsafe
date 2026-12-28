@@ -52,8 +52,8 @@ Kiểm tra `outputs/23/tai.csv` (`mouth_frames > 0`, `object_frames > 0`, `b_pro
 ### Bước 3.2 — Hiệu chuẩn bàn cờ (`docs/visef/ban_co_a4.pdf`, in 100%) & kiểm bằng thước
 ```powershell
 # Bố trí B1 (đo thực cạnh 1 ô vuông bằng thước, ví dụ 24.0 mm)
-.venv\Scripts\python scripts\calibrate_stereo.py --cam-a 0 --cam-b 1 --square-mm 24.0 --out outputs/stereo/B1.json
-.venv\Scripts\python scripts\check_stereo.py --cam-a 0 --cam-b 1 --calibration outputs/stereo/B1.json --out outputs/23/sai_so.csv
+.venv\Scripts\python scripts\calibrate_stereo.py --cam1 0 --cam2 1 --square-mm 24.0 --out outputs/stereo/B1.json
+.venv\Scripts\python scripts\check_stereo.py --cam1 0 --cam2 1 --calibration outputs/stereo/B1.json --layout B1 --moves-mm 0 100 200 --out outputs/23
 ```
 *(Lặp lại cho bố trí `B2.json` nếu có hai vị trí đặt camera B khác nhau; chọn bố trí đạt sai số thước nhỏ hơn và thấy đủ đầu vật hơn.)*
 

@@ -142,6 +142,7 @@ class AlertProcessor:
         self.known_name = ('', -math.inf)   # last believed harmless name of this object, and when
         self.quiet_caution = None  # (reason, eating) of the last CAUTION that stays off the phone
         self.last_classify_t = None
+        self.mouth_thing_t = -math.inf   # when the mouth network last saw an object that is not food
         if not keep_held_sharp or not hasattr(self, 'sharp_frames'):
             self.sharp_frames = deque()   # (t, confident knife/scissors label or '') over rules.held_sharp_window_s
             self.last_sharp_t = -math.inf
@@ -450,6 +451,16 @@ class AlertProcessor:
             level, reason = CAUTION, 'possible knife or scissors in hand'
         elif fork_in_hand and level < CAUTION:
             level, reason = CAUTION, f'{fork_label or "fork"} held in hand'
+        # The mouth network (vision/mouth_net.py) sees an object that is not food where YOLO boxed nothing usable:
+        # two frames in a row give CAUTION, never DANGER. A cup or food known by name stays quiet.
+        other, eaten = f.get('mouth_net_other', math.nan), f.get('mouth_net_food', math.nan)
+        thing = bool(usable and visible and not _isnan(other) and other + eaten >= rc.get('mouth_net_min', 1.1)
+                     and other > eaten and not food and not harm)
+        mouth_thing = thing and 0 < t - self.mouth_thing_t <= rc.get('mouth_net_window_s', 1.)
+        if thing:
+            self.mouth_thing_t = t
+        if mouth_thing and level < CAUTION:
+            level, reason = CAUTION, 'something that is not food at the mouth; not identified'
         # Food at the mouth (food.*) stays CAUTION on screen, since food is a common choking cause,
         # but is named as eating so the page and phones can treat a meal differently. DANGER and the
         # knife/scissors/fork-in-hand reasons are never renamed.
@@ -471,7 +482,7 @@ class AlertProcessor:
                 end_reason = 'source_disconnected'
             elif f.get('person_left', False):
                 end_reason = 'person_left_frame'
-            elif not (sharp_in_hand or fork_in_hand) and (not visible or f.get('association_ambiguous', False)
+            elif not (sharp_in_hand or fork_in_hand or mouth_thing) and (not visible or f.get('association_ambiguous', False)
                                         or (modern and not object_present)
                                         or (self.event_reliable and missing_evidence)):
                 end_reason = 'observation_lost'

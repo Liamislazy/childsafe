@@ -116,6 +116,8 @@ class FramePipeline:
         self.second_opinion = SecondOpinion(self.classifier, cfg, getattr(first, 'weights_file', ''))
         self.steady_names = SteadyNames(cfg)
         self.many_names = self.second_opinion.many_names = ManyNames(self.classifier, cfg, getattr(first, 'weights_file', ''))
+        from childsafe.vision.mouth_net import MouthNet
+        self.mouth_net = MouthNet(cfg)
         if self.second_opinion.ready and isinstance(first, SegmentationDetector):
             first.lower = self.second_opinion.lower
         if getattr(self.classifier, 'memory_sha256', None):
@@ -180,6 +182,8 @@ class FramePipeline:
                 self.classifier(blank, (0, 0, 224, 224))
             except Exception:
                 pass                     # a failing classifier is reported on its first real crop
+        if getattr(self, 'mouth_net', None) is not None:
+            self.mouth_net.warm_up()
 
     def _new_state(self) -> PersonState:
         from childsafe.vision.geometry import GeometryExtractor
@@ -595,6 +599,16 @@ class FramePipeline:
             f.update(self._timed('quality_s',state['quality'].measure,rgb,lm,f,whole))
             if state['error']:
                 f['quality_reasons'].append('landmark model unavailable')
+            # Something at the mouth that YOLO may not have boxed (vision/mouth_net.py); asked only when time is left.
+            if (self.mouth_net.ready and f.get('mouth_visible') and pid not in ambiguous
+                    and (extra_deadline is None or time.perf_counter() < extra_deadline)):
+                try:
+                    p = self._timed('mouth_net_s', self.mouth_net, rgb, (f.get('mouth_x', math.nan), f.get('mouth_y', math.nan)),
+                                    f.get('face_width', math.nan))
+                except Exception as exc:        # an extra sign only: the rest of the app goes on without it
+                    self.mouth_net.net, self.mouth_net.error, p = None, type(exc).__name__, None
+                if p is not None:
+                    f.update(mouth_net_food=p[1], mouth_net_other=p[2])
             objects = assigned[pid]
             f['mouth_claimed'] = bool(not f.get('hand_ok') and any(id(d) in mouth_ids for d in objects))
             # Knife/scissors linked to this person's hand (rules.held_sharp_*): the processor raises
