@@ -28,13 +28,14 @@ def main():
     ap.add_argument('--calibration', type=Path, required=True); ap.add_argument('--layout', required=True)
     ap.add_argument('--moves-mm', type=float, nargs='+', required=True)
     ap.add_argument('--cam1', type=int, default=0); ap.add_argument('--cam2', type=int, default=1)
+    ap.add_argument('--fps', type=int, default=30)
     ap.add_argument('--pattern', default='9x6'); ap.add_argument('--out', type=Path, default=Path('outputs/23'))
     args = ap.parse_args()
     if args.moves_mm[0] != 0:
         raise SystemExit('--moves-mm must start with 0 (the first mark)')
     pattern = tuple(int(v) for v in args.pattern.lower().split('x'))
     cal = StereoCalibration.load(args.calibration)
-    caps = [open_camera(args.cam1, *cal.size1), open_camera(args.cam2, *cal.size2)]
+    caps = [open_camera(args.cam1, *cal.size1, args.fps), open_camera(args.cam2, *cal.size2, args.fps)]
     rows, first = [], None
     try:
         while len(rows) < len(args.moves_mm):

@@ -83,8 +83,34 @@ def find_corners(gray, pattern):
         gray, pattern, cv2.CALIB_CB_ADAPTIVE_THRESH | cv2.CALIB_CB_NORMALIZE_IMAGE | cv2.CALIB_CB_FAST_CHECK)
     if not found:
         return None
+    pts = corners.reshape(pattern[1], pattern[0], 2)
+    step = min(
+        float(np.median(np.linalg.norm(pts[:, 1:] - pts[:, :-1], axis=-1))),
+        float(np.median(np.linalg.norm(pts[1:, :] - pts[:-1, :], axis=-1))),
+    )
+    # Keep cornerSubPix window strictly smaller than half a square so distant small boards never snap to neighbors.
+    win = max(2, min(11, int(step * 0.35)))
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 30, 1e-3)
-    return cv2.cornerSubPix(gray, corners, (11, 11), (-1, -1), criteria)
+    return cv2.cornerSubPix(gray, corners, (win, win), (-1, -1), criteria)
+
+
+def align_corners(corners1, corners2):
+    """Canonicalise checkerboard corner order (top-left -> bottom-right) across both views."""
+    c1 = np.asarray(corners1, np.float32)
+    c2 = np.asarray(corners2, np.float32)
+    v1 = c1.reshape(-1, 2)[-1] - c1.reshape(-1, 2)[0]
+    if float(v1[0] + v1[1]) < 0.0:
+        c1 = c1[::-1].copy()
+        v1 = -v1
+    v2 = c2.reshape(-1, 2)[-1] - c2.reshape(-1, 2)[0]
+    if float(np.dot(v1, v2)) < 0.0:
+        c2 = c2[::-1].copy()
+    return c1, c2
+
+
+def _initial_camera_matrix(size):
+    w, h = float(size[0]), float(size[1])
+    return np.array([[w, 0.0, w / 2.0], [0.0, w, h / 2.0], [0.0, 0.0, 1.0]], dtype=np.float64)
 
 
 def calibrate(corners1, corners2, pattern, square_mm, size1, size2) -> StereoCalibration:
@@ -94,12 +120,23 @@ def calibrate(corners1, corners2, pattern, square_mm, size1, size2) -> StereoCal
     """
     if len(corners1) != len(corners2) or len(corners1) < 3:
         raise ValueError('need at least 3 board poses seen by both cameras')
-    obj = [board_points(pattern, square_mm)] * len(corners1)
-    _, K1, D1, _, _ = cv2.calibrateCamera(obj, corners1, tuple(size1), None, None)
-    _, K2, D2, _, _ = cv2.calibrateCamera(obj, corners2, tuple(size2), None, None)
+    aligned = [align_corners(a, b) for a, b in zip(corners1, corners2)]
+    c1 = [a for a, _ in aligned]
+    c2 = [b for _, b in aligned]
+    obj = [board_points(pattern, square_mm)] * len(c1)
+    # Well-conditioned pinhole model for webcams: centered optical axis, square pixels, radial k1/k2 only.
+    mono_flags = (
+        cv2.CALIB_USE_INTRINSIC_GUESS
+        | cv2.CALIB_FIX_PRINCIPAL_POINT
+        | cv2.CALIB_FIX_ASPECT_RATIO
+        | cv2.CALIB_ZERO_TANGENT_DIST
+        | cv2.CALIB_FIX_K3
+    )
+    _, K1, D1, _, _ = cv2.calibrateCamera(obj, c1, tuple(size1), _initial_camera_matrix(size1), None, flags=mono_flags)
+    _, K2, D2, _, _ = cv2.calibrateCamera(obj, c2, tuple(size2), _initial_camera_matrix(size2), None, flags=mono_flags)
     criteria = (cv2.TERM_CRITERIA_EPS + cv2.TERM_CRITERIA_MAX_ITER, 100, 1e-6)
     rms, K1, D1, K2, D2, R, T, _, _ = cv2.stereoCalibrate(
-        obj, corners1, corners2, K1, D1, K2, D2, tuple(size1), criteria=criteria, flags=cv2.CALIB_FIX_INTRINSIC)
+        obj, c1, c2, K1, D1, K2, D2, tuple(size1), criteria=criteria, flags=cv2.CALIB_FIX_INTRINSIC)
     return StereoCalibration(K1, D1, K2, D2, R, T.reshape(3), tuple(size1), tuple(size2), float(rms), float(square_mm))
 
 
@@ -539,6 +576,7 @@ def board_check(cal: StereoCalibration, corners1, corners2, pattern):
 
     board_error_mm compares the outer corners' distances (sides and diagonals) with the real board.
     """
+    corners1, corners2 = align_corners(corners1, corners2)
     pairs = [triangulate(cal, a, b) for a, b in zip(corners1.reshape(-1, 2), corners2.reshape(-1, 2))]
     if any(X is None for X, _ in pairs):
         return None

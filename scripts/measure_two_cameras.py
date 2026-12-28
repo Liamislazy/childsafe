@@ -53,7 +53,7 @@ def run(cams, pipes, seconds, args):
     taps, sources, sizes = {}, {}, {}
     try:
         for name in cams:
-            src = VideoSource(cams[name], args.width, args.height)
+            src = VideoSource(cams[name], args.width, args.height, fps=getattr(args, 'fps', 30))
             def factory(index, src=src, name=name):
                 tap = LightTap(src._capture(index))
                 if name in taps:                            # reconnected: keep the earlier history
@@ -145,6 +145,7 @@ def main():
     ap.add_argument('--seconds', type=float, default=60.); ap.add_argument('--repeats', type=int, default=3)
     ap.add_argument('--warmup', type=float, default=3.)
     ap.add_argument('--width', type=int, default=1280); ap.add_argument('--height', type=int, default=720)
+    ap.add_argument('--fps', type=int, default=30, help='capture FPS (use 10-15 with 640x480/640x360 on shared USB 2.0 hubs)')
     ap.add_argument('--max-gap-ms', type=float, default=50., help='pairing limit (untuned)')
     ap.add_argument('--kind', choices=['adult', 'doll'], required=True)
     ap.add_argument('--consent-confirmed', action='store_true')

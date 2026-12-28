@@ -1,7 +1,10 @@
 """Latest-frame-only camera/URL source. Timestamps measure internal latency only."""
 from dataclasses import dataclass
-from threading import Condition, Event, Thread
+from threading import Condition, Event, Lock, Thread
 import time
+
+# OpenCV's DirectShow backend uses shared global state while building graphs; serialise open().
+_CAPTURE_OPEN_LOCK = Lock()
 
 
 @dataclass
@@ -34,8 +37,8 @@ class LatestSlot:
 
 
 class VideoSource:
-    def __init__(self, source, width=1280, height=720, reconnect_s=.5, capture_factory=None):
-        self.source, self.width, self.height = source, width, height
+    def __init__(self, source, width=1280, height=720, reconnect_s=.5, capture_factory=None, fps=30):
+        self.source, self.width, self.height, self.fps = source, width, height, int(fps)
         self.reconnect_s = reconnect_s
         self.capture_factory = capture_factory or self._capture
         self.slot, self.stop = LatestSlot(), Event()
@@ -50,7 +53,7 @@ class VideoSource:
             cap = cv2.VideoCapture(source,cv2.CAP_DSHOW,
                                    [cv2.CAP_PROP_FOURCC,cv2.VideoWriter_fourcc(*'MJPG'),
                                     cv2.CAP_PROP_FRAME_WIDTH,self.width,cv2.CAP_PROP_FRAME_HEIGHT,self.height,
-                                    cv2.CAP_PROP_FPS,30])
+                                    cv2.CAP_PROP_FPS,self.fps])
             if not cap.isOpened():               # a camera that refuses any of these still opens the plain way
                 cap.release()
                 cap = cv2.VideoCapture(source,cv2.CAP_DSHOW)
@@ -68,7 +71,8 @@ class VideoSource:
     def _run(self):
         while not self.stop.is_set():
             try:
-                self.cap = self.capture_factory(self.source)
+                with _CAPTURE_OPEN_LOCK:
+                    self.cap = self.capture_factory(self.source)
                 if not self.cap.isOpened():
                     raise RuntimeError('source unavailable')
                 self.session_id += 1

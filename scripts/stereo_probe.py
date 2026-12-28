@@ -64,6 +64,7 @@ def main():
     ap.add_argument('--calibration', type=Path, required=True)
     ap.add_argument('--cam1', type=int, default=0)
     ap.add_argument('--cam2', type=int, default=1)
+    ap.add_argument('--fps', type=int, default=30)
     ap.add_argument('--ckpt', type=Path, default=MOBILENET_CHECKPOINT)
     ap.add_argument('--near-mm', type=float, default=40., help='what counts as at the mouth (untuned)')
     ap.add_argument('--max-gap-ms', type=float, default=50., help='pairing limit (untuned)')
@@ -90,7 +91,7 @@ def main():
     else:
         second = FramePipeline(cfg, args.ckpt)
     pipes = [first, second]
-    sources = [VideoSource(args.cam1, *cal.size1).start(), VideoSource(args.cam2, *cal.size2).start()]
+    sources = [VideoSource(args.cam1, *cal.size1, fps=args.fps).start(), VideoSource(args.cam2, *cal.size2, fps=args.fps).start()]
     buffer = PairBuffer(args.max_gap_ms / 1000, args.offset_ms / 1000)
     publish = sources[1].slot.publish                 # camera 2: keep a few recent frames to choose from
     sources[1].slot.publish = lambda packet: (buffer.add(packet), publish(packet))

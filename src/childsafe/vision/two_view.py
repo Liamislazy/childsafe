@@ -22,18 +22,26 @@ def point(row, prefix):
     return (float(row.get(prefix + '_x', math.nan)), float(row.get(prefix + '_y', math.nan)))
 
 
-def occlusion_region(row, hands, size):
+def occlusion_region(row, hands, size, mask=None):
     region = hand_region(hands, size)
-    # The face ROI comes from face landmarks in original image coordinates. It can be
-    # present even when the mouth is rejected because the head is turned.
-    if row and row.get('face_ok'):
+    # A face only occludes the mouth area when that view cannot see the mouth (head turned)
+    # and the object mask actually meets the face ROI; painting the face box over a visible
+    # mouth in both cameras would mark the mouth itself as "possible object" and force hull_mm=0.
+    if row and row.get('face_ok') and not row.get('mouth_visible'):
         bounds = [row.get(f'quality_roi_{key}', math.nan) for key in ('x0', 'y0', 'x1', 'y1')]
         if all(math.isfinite(value) for value in bounds):
             x0, y0, x1, y1 = map(int, bounds)
             x0, y0 = max(0, x0), max(0, y0)
             x1, y1 = min(size[0], x1), min(size[1], y1)
             if x0 < x1 and y0 < y1:
-                region[y0:y1, x0:x1] = True
+                touches = True
+                if mask is not None:
+                    pad = 4
+                    mx0, my0 = max(0, x0 - pad), max(0, y0 - pad)
+                    mx1, my1 = min(size[0], x1 + pad), min(size[1], y1 + pad)
+                    touches = bool(mask[my0:my1, mx0:mx1].any())
+                if touches:
+                    region[y0:y1, x0:x1] = True
     return region
 
 
@@ -53,8 +61,8 @@ def check_pair(checker, t, person, rows, seen, gap, mouth2, *, same_label_only=F
     )
     return checker.update(
         t, person, point(rows[0], 'mouth'), mouth2, seen[0][0], seen[1][0], gap,
-        hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1),
-        hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2),
+        hidden1=occlusion_region(rows[0], seen[0][1], checker.cal.size1, seen[0][0]),
+        hidden2=occlusion_region(rows[1], seen[1][1], checker.cal.size2, seen[1][0]),
         score_ok=score_ok,
         same_name=labels[0] not in ('', UNCLEAR) and labels[0] == labels[1],
         single_object_per_view=single_object_per_view,

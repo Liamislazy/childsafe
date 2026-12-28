@@ -166,6 +166,21 @@ def test_face_occlusion_keeps_the_truncated_end_possible(mouth_b_visible):
     assert result['anchor']['verdict'] == 'possible'
 
 
+def test_visible_face_roi_does_not_force_far_overlap_to_possible():
+    """Real FramePipeline always sets face_ok + quality_roi around the visible mouth in both views."""
+    scene = Scene(sim.rig(40))
+    checker = MouthCheck(scene.cal, 40)
+    rows = stereo_rows(scene.mouth)
+    for row, (mx, my) in zip(rows, scene.mouth):
+        row.update(face_ok=True, mouth_visible=True,
+                   quality_roi_x0=int(mx - 60), quality_roi_x1=int(mx + 60),
+                   quality_roi_y0=int(my - 90), quality_roi_y1=int(my + 40))
+    far = probe.check_pair(checker, .01, 1, rows, [(m, ()) for m in scene.masks['xa']], 0., scene.mouth[1])
+    near = probe.check_pair(checker, .02, 1, rows, [(m, ()) for m in scene.masks['gan']], 0., scene.mouth[1])
+    assert far['both']['verdict'] == 'far' and far['both']['hull_mm'] > 100
+    assert near['both']['verdict'] == 'possible'
+
+
 def run_probe(monkeypatch, tmp_path, scene, argv, keys):
     class Capture:
         def __init__(self, cam): self.cam, self.on = cam, True

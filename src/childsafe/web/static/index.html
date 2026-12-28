@@ -412,18 +412,50 @@ async function listCameras() {
 }
 // Only when a picked camera is missing does the page go on with one camera, and it says so.
 const notice = text => { $('cameraNotice').textContent = text; };
-function openCamera(id) {
-  // Ask for 720p: distant held objects need the pixels (falls back to what the camera offers).
-  // 30 fps: some USB webcams reach it at 720p only with compressed video, and give 10 otherwise.
-  return navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 },
-    frameRate: { ideal: 30 }, ...(id && { deviceId: { exact: id } }) }, audio: false });
+function openCamera(id, lowBw=false) {
+  // Ask for 720p by default; drop to 640x360@15fps when two USB cameras share one USB 2.0 hub.
+  const video = lowBw
+    ? { width: { ideal: 640, max: 640 }, height: { ideal: 360, max: 360 }, frameRate: { ideal: 15, max: 15 } }
+    : { width: { ideal: 1280 }, height: { ideal: 720 }, frameRate: { ideal: 30 } };
+  return navigator.mediaDevices.getUserMedia({ video: { ...video, ...(id && { deviceId: { exact: id } }) }, audio: false });
+}
+function bindPrimaryStream(acquired, generation) {
+  stream = acquired;
+  for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
+    if (generation !== runToken || stream !== acquired) return;
+    stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
+  });
+  $('video').srcObject = stream;
 }
 async function openSecond(generation) {
   const first = stream.getVideoTracks()[0].getSettings().deviceId;
   if (first === camera2Id) { notice('Camera 1 và camera 2 đang là cùng một camera. Chọn hai camera khác nhau. Đang chạy bằng một camera.'); return; }
-  let acquired, reply;
+  let acquired, reply, usedLowBw = false;
   try {
-    acquired = await openCamera(camera2Id);
+    try {
+      acquired = await openCamera(camera2Id);
+    } catch (firstErr) {
+      if (!['NotReadableError', 'AbortError'].includes(firstErr.name) || generation !== runToken) throw firstErr;
+      // Shared USB 2.0 hub (e.g. Legion USB-A ports): reopen both cameras at 640x360@15fps.
+      const prev = stream;
+      stream = null;
+      prev?.getTracks().forEach(t => t.stop());
+      let low1;
+      try {
+        low1 = await openCamera(first, true);
+        if (generation !== runToken) { low1.getTracks().forEach(t => t.stop()); return; }
+        bindPrimaryStream(low1, generation);
+        acquired = await openCamera(camera2Id, true);
+        usedLowBw = true;
+      } catch (lowErr) {
+        acquired?.getTracks().forEach(t => t.stop());
+        if (!stream && generation === runToken) {
+          const restored = await openCamera(first).catch(() => null);
+          if (restored && generation === runToken) bindPrimaryStream(restored, generation);
+        }
+        throw lowErr;
+      }
+    }
     const response = await fetch('/api/camera/second', {method: 'POST'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     reply = await response.json();
@@ -434,6 +466,7 @@ async function openSecond(generation) {
     return;
   }
   if (generation !== runToken) { acquired.getTracks().forEach(t => t.stop()); return; }
+  if (usedLowBw) notice('Hai camera dùng chung hub USB nên tự chuyển xuống 640×360@15fps.');
   const mine = second = {stream: acquired, video: $('video2'), at: performance.now(), taken: null, calibration: reply};
   for (const track of acquired.getVideoTracks()) track.addEventListener('ended', () => {
     if (second === mine) oneCamera('Camera thứ hai bị ngắt. Đã chuyển sang một camera.');
@@ -501,12 +534,7 @@ async function start(file=null) {
       return;
     }
     if (generation !== runToken) { acquired.getTracks().forEach(t=>t.stop()); return; }
-    stream = acquired;
-    for (const track of stream.getVideoTracks()) track.addEventListener('ended',()=>{
-      if (generation !== runToken) return;
-      stop(); $('liveErr').textContent='Nguồn camera bị ngắt. Bật lại để bắt đầu phiên mới.';
-    });
-    v.srcObject = stream;
+    bindPrimaryStream(acquired, generation);
     if (camera2Id) await openSecond(generation);
     if (generation !== runToken) return;
     listCameras();
