@@ -42,7 +42,7 @@ def test_every_coco_name_has_one_group_and_the_known_dangers_have_none():
     groups = [RULE['harmless'], RULE['watch'], RULE['too_big'], CFG['food']['detector_labels']]
     listed = [name for group in groups for name in group]
     assert len(listed) == len(set(listed)) and set(listed) <= names
-    for name in ('knife', 'scissors', 'fork', 'toothbrush', 'cell phone', 'remote', 'mouse', 'sports ball', 'clock', 'vase'):
+    for name in ('knife', 'scissors', 'fork', 'wine glass', 'toothbrush', 'cell phone', 'remote', 'mouse', 'sports ball', 'clock', 'vase'):
         assert name in names - set(listed)
     policy = CFG['hazard_policy']
     assert not set(listed) & (set(policy['mouth_hazards']) | set(policy['supplemental_hazards']))
@@ -60,6 +60,11 @@ def test_a_bottle_at_the_mouth_stays_on_the_screen(label):
     out = run(category=label)
     assert out['level'] == 1 and out['quiet'] == 'watch' and not escalates(out['reason'])
     assert reason_vi(out['reason']) == QUIET_OBJECTS[label]
+
+
+def test_wine_glass_at_mouth_raises_danger():
+    out = run(category='wine glass')
+    assert out['level'] == 2 and out['quiet'] == ''
 
 
 def test_furniture_and_vehicles_count_as_dangerous_only_when_toy_sized():

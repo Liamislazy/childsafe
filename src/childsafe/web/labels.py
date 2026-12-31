@@ -79,7 +79,6 @@ QUIET_OBJECTS = {
     'large object':'Đồ lớn ở cạnh mặt (bàn, ghế, xe...): không báo',
     'spoon':'Bé đang ăn bằng muỗng (không gửi điện thoại)',
     'bottle':'Bé đang uống từ chai: xem trong chai là gì (không gửi điện thoại)',
-    'wine glass':'Ly thủy tinh ở miệng: dễ vỡ, nên trông bé (không gửi điện thoại)',
     'teddy bear':'Thú bông ở miệng: xem mắt, cúc có lỏng không (không gửi điện thoại)',
     'book':'Sách ở sát miệng: trông để bé không nuốt giấy (không gửi điện thoại)',
 }

@@ -4,6 +4,7 @@ from childsafe.product import caregiver_action, product_scope
 
 def test_high_alert_action_remains_visible_when_observation_is_lost():
     message = caregiver_action(2, 'unobservable', False)
+    assert 'Trẻ có thể đang cầm vật nguy hiểm' in message
     assert 'Kiểm tra trực tiếp' in message
     assert 'điều chỉnh góc' not in message.lower()
     assert 'tiếp xúc' in message

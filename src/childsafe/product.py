@@ -33,7 +33,7 @@ def product_scope(cfg, detector=None, also=()):
 def caregiver_action(level, observation='unobservable', green=False):
     """Never let limited observation erase the action for an existing high alert."""
     if level >= 2:
-        return 'Kiểm tra trực tiếp người được theo dõi và vật đang cầm; không chờ ứng dụng xác nhận tiếp xúc.'
+        return 'Trẻ có thể đang cầm vật nguy hiểm. Kiểm tra trực tiếp bình tĩnh, không chờ ứng dụng xác nhận tiếp xúc.'
     if level == 1:
         return 'Chú ý và kiểm tra tình huống đang diễn ra; đây là tín hiệu nghi ngờ, chưa xác nhận tiếp xúc.'
     if not green or observation != 'observable':

@@ -198,7 +198,9 @@ object_harm:
   harmless: [cup, bowl, tie]                             # drinking, soup, worn at the neck: no alert at all
   # CAUTION on screen, never sent to phones, like food. spoon: 5 to 7% of YOLO's "spoons" in development photos were
   # forks or knives (23/12/2026). bottle: may hold a chemical. The others can break or lose small parts.
-  watch: [spoon, bottle, wine glass, teddy bear, book]
+  # wine glass was upgraded out of watch to DANGER on 31/12/2026 per pediatric consultation
+  # (BS. Nguyen Thuy Minh Thu, Dept. of Pediatrics, UMP HCMC: fragile glass hazard).
+  watch: [spoon, bottle, teddy bear, book]
   # Real ones are too big to be held to a mouth, a toy one is not: no alert only from too_big_face_widths face widths up.
   too_big: [chair, couch, bed, dining table, toilet, bench, potted plant, tv, laptop, microwave, oven, sink, refrigerator,
             backpack, handbag, suitcase, umbrella, bicycle, car, motorcycle, airplane, bus, train, truck, boat,

@@ -526,8 +526,10 @@ class RuntimeDemo(Demo):
             level, previous = out.get('notify_level', out['level']), getattr(self, 'phone_level', NORMAL)
             self.phone_level = level
             if level > previous and level >= CAUTION:
+                reason_text = reason_vi(out.get('notify_reason', out['reason'])) or 'Vật cần chú ý'
+                body = f'Trẻ có thể đang cầm vật nguy hiểm ({reason_text})' if level >= DANGER else reason_text
                 notifier.alert(level, 'ChildSafe: ' + ('NGUY HIỂM' if level >= DANGER else 'CHÚ Ý'),
-                               f"{reason_vi(out.get('notify_reason', out['reason'])) or 'Vật cần chú ý'} · {time.strftime('%H:%M:%S')}")
+                               f"{body} · {time.strftime('%H:%M:%S')}")
             if escalate:
                 notifier.alert(DANGER, 'ChildSafe: NGUY HIỂM', escalation_text(
                     escalation.after_s, reason_vi(out.get('notify_reason', out['reason'])), time.strftime('%H:%M:%S')))

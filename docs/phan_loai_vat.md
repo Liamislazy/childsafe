@@ -14,9 +14,9 @@ Danh sách nằm ở `object_harm` và `food` trong `configs/default.yaml`. Mu�
 | **CHÚ Ý trên màn hình, không gửi điện thoại** | 10 tên đồ ăn (`banana`, `apple`...) | Bé đang ăn, nhưng đồ ăn vẫn có thể gây hóc [1]. |
 | | `spoon` muỗng | Bé đang ăn. Không im hẳn vì YOLO đôi khi gọi nĩa là muỗng (xem phần đo). |
 | | `bottle` chai | Bé đang uống, nhưng camera không biết trong chai là gì. Đã có bé 17 tháng uống nhầm xăng đựng trong chai nước giải khát [2]. |
-| | `wine glass` ly thủy tinh | Để uống, nhưng dễ vỡ. |
 | | `teddy bear` thú bông | To và mềm, nhưng mắt và cúc có thể rơi ra. |
 | | `book` sách | Bé có thể xé và nuốt giấy. |
+| **NGUY HIỂM** | `wine glass` ly thủy tinh | Chất liệu thủy tinh dễ vỡ gây nguy hiểm (nâng từ CHÚ Ý lên NGUY HIỂM ngày 31/12/2026 theo tham vấn chuyên môn Nhi khoa [5]). |
 | **NGUY HIỂM**, cầm trên tay cũng báo | `knife` dao, `scissors` kéo | Sắc. |
 | **NGUY HIỂM**, cầm trên tay thì CHÚ Ý | `fork` nĩa | Nhọn. |
 | **NGUY HIỂM** | `toothbrush` bàn chải (app coi là bút) | Vật dài, bé ngã khi đang ngậm có thể đâm vào họng [4, chưa kiểm]. Trên ảnh nháp, 7 trong 12 "bàn chải" của YOLO thật ra là bút. |
@@ -95,3 +95,4 @@ Trên phần ảnh nháp (không phải phần chấm điểm), có 448 vật th
 2. Báo Thanh tra, [Cứu bé 17 tháng tuổi uống nhầm xăng đựng trong chai nước giải khát](https://thanhtra.com.vn/y-te-8CCF74D5E/cuu-be-17-thang-tuoi-uong-nham-xang-dung-trong-chai-nuoc-giai-khat-54A937C3.html), 29/03/2018. Đã mở và đọc ngày 23/12/2026.
 3. **[Chưa kiểm]** U.S. CPSC, [cảnh báo về pin cúc, 2011](https://www.cpsc.gov/Newsroom/News-Releases/2011/CPSC-Warns-As-Button-Battery-Use-Increases-So-Do-Battery-Related-Injuries-and-DeathsToddlers-and-Seniors-Most-Often-Injured-in-Battery-Swallowing-Incidents). Mới thấy qua kết quả tìm kiếm, trang chặn đọc tự động. Nhóm cần tự mở xem.
 4. **[Chưa kiểm]** [Buccal Abscess Caused by Toothbrush Trauma](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10374434/). Mới thấy qua kết quả tìm kiếm. Nhóm cần tự mở xem.
+5. Tham vấn chuyên môn trực tuyến ngày 31/12/2026 với BS. Nguyễn Thụy Minh Thư, Bộ môn Nhi khoa, Đại học Y Dược TP. Hồ Chí Minh (có phiếu xác nhận lưu trong hồ sơ ViSEF; bác sĩ góp ý chuyên môn và không chịu trách nhiệm kiểm định thiết bị y tế): xác nhận thứ tự danh mục vật, khuyến nghị nâng ly thủy tinh (`wine glass`) lên mức NGUY HIỂM, đặt ngưỡng báo nhầm tối đa 3 lần/giờ, đề xuất thông điệp cảnh báo "Trẻ có thể đang cầm vật nguy hiểm", và nêu rõ ranh giới không ngoại suy từ người lớn sang trẻ 1 đến 4 tuổi (thói quen bò, chiều cao dưới 1 m, tỉ lệ đầu/thân trẻ em 1/3 đến 1/4 so với người lớn 1/6 đến 1/7).
